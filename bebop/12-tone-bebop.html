@@ -120,6 +120,7 @@ body::after {
 
 .screen-display {
   flex: 1;
+  min-height: 0;             /* lets the panel shrink instead of overflowing */
   padding: 15px;
   overflow: auto;
   background-color: #0a0c10;
@@ -153,12 +154,11 @@ body::after {
 
 .matrix-container {
   display: flex;
-  justify-content: center;
-  align-items: center;
+  justify-content: center;   /* horizontal centering only */
+  align-items: flex-start;   /* NOT vertical-center: prevents the top-cut-off trap */
   width: 100%;
-  height: 100%;
-  overflow: auto;
   padding: 10px;
+  overflow: auto;
 }
 
 .matrix-grid {
@@ -166,23 +166,28 @@ body::after {
   grid-template-columns: repeat(12, 1fr);
   gap: 2px;
   background-color: #0a0c10;
-  padding: 15px;
+  padding: 12px;
   border: 1px solid #2a3040;
-  min-width: 550px;
+  min-width: 0;
+  width: 100%;
+  max-width: 520px;          /* fluid cells capped on wide screens: 12 cols always fit, no scrolling */
 }
 
 .matrix-cell {
-  width: 40px;
-  height: 40px;
+  width: auto;
+  height: auto;
+  aspect-ratio: 1;           /* square cells sized by the column, not by fixed pixels */
   display: flex;
   justify-content: center;
   align-items: center;
   background-color: #12151a;
   color: var(--text-primary);
-  font-size: 18px;
+  font-size: 18px;           /* cell value display size maintained on both platforms */
   font-weight: bold;
   border: 1px solid #2a3040;
-  letter-spacing: 1px;
+  letter-spacing: 0;
+  min-width: 0;
+  overflow: hidden;
   transition: all 0.15s ease;
 }
 
@@ -213,6 +218,7 @@ body::after {
   display: flex;
   align-items: center;
   justify-content: center;
+  aspect-ratio: auto;        /* empty-state message must not be forced square */
 }
 
 .cli-section {
@@ -230,14 +236,20 @@ body::after {
 }
 
 .cli-input {
-  background: transparent;
-  border: none;
+  background-color: #000000; /* complete black input field */
+  border: 1px solid #2a3040;
+  border-radius: 3px;
+  padding: 4px 8px;
   outline: none;
   color: var(--text-primary);
   font-family: 'Courier New', Courier, monospace;
   font-size: 22px;
   width: calc(100% - 40px);
   caret-color: var(--accent-gold);
+}
+
+.cli-input:focus {
+  border-color: var(--accent-gold);
 }
 
 .cli-hint {
@@ -281,8 +293,6 @@ body::after {
 
 /* ═══════════════════════════════════════════════════ */
 /* MOBILE — STACKED PANELS                             */
-/* Panels stack vertically, both fully functional;     */
-/* page scrolls between the two cockpits.              */
 /* ═══════════════════════════════════════════════════ */
 @media (max-width: 760px) {
   body { overflow: auto; }
@@ -296,22 +306,12 @@ body::after {
   }
   .side-panel { min-height: 0; }
   .console-output { font-size: 14px; }
-  .cli-input, .cli-prompt { font-size: 16px; }  /* ≥16px prevents iOS focus-zoom */
-  .cli-input { width: calc(100% - 26px); }
+  .cli-prompt, .cli-input { font-size: 16px; }  /* ≥16px prevents iOS focus-zoom */
+  .cli-input { width: calc(100% - 26px); padding: 6px 8px; }
   .matrix-container { padding: 4px; }
-  .matrix-grid {
-    min-width: 0;
-    width: 100%;
-    padding: 8px;
-    gap: 2px;
-  }
-  .matrix-cell {
-    width: auto;
-    height: auto;
-    aspect-ratio: 1;      /* fluid cells: 12 columns fill any width */
-    font-size: 12px;
-    min-width: 0;
-  }
+  .matrix-grid { padding: 6px; gap: 2px; max-width: none; }
+  /* cells stay fluid via the base rules — aspect-ratio + 12×1fr fills any width;
+     font-size intentionally NOT reduced: value display size is preserved */
 }
 </style>
 </head>
