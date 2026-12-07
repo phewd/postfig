@@ -20,6 +20,7 @@
   --accent-red: #b06868;
   --scanline: rgba(232, 238, 245, 0.04);
   --glow: rgba(232, 238, 245, 0.25);
+  --orange-glow: rgba(216, 152, 112, 0.75);
 }
 
 * {
@@ -176,13 +177,13 @@ body::after {
 .matrix-cell {
   width: auto;
   height: auto;
-  aspect-ratio: 1;           /* square cells sized by the column, not by fixed pixels */
+  aspect-ratio: 1;           /* square cells sized by the column — width sets height */
   display: flex;
   justify-content: center;
   align-items: center;
   background-color: #12151a;
   color: var(--text-primary);
-  font-size: 18px;           /* cell value display size maintained on both platforms */
+  font-size: 18px;           /* cell value display size maintained */
   font-weight: bold;
   border: 1px solid #2a3040;
   letter-spacing: 0;
@@ -273,6 +274,62 @@ body::after {
   border-left-color: var(--text-secondary);
 }
 
+/* ═══════════════════════════════════════════════════ */
+/* VIEW SWITCH (mobile only)                           */
+/* Animated sliding two-way toggle; the name of the    */
+/* terminal on screen glows orange.                    */
+/* ═══════════════════════════════════════════════════ */
+.view-switch {
+  display: none;             /* desktop: absent entirely */
+  position: relative;
+  width: 100%;
+  border: 1px solid #2a3040;
+  border-radius: 5px;
+  background-color: #0a0c10;
+  overflow: hidden;
+  flex: 0 0 auto;
+}
+
+.view-switch .switch-thumb {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 50%;
+  height: 100%;
+  background: #1a1f2a;
+  border: 1px solid var(--accent-orange);
+  border-radius: 4px;
+  box-shadow: 0 0 10px rgba(216, 152, 112, 0.35);
+  transition: transform 0.28s cubic-bezier(0.4, 0.0, 0.2, 1);
+  will-change: transform;    /* GPU-composited slide: cheap on mobile */
+}
+
+.view-switch.bigshot .switch-thumb {
+  transform: translateX(100%);
+}
+
+.view-switch .switch-option {
+  position: relative;
+  flex: 1 1 50%;
+  z-index: 1;                /* labels ride above the thumb */
+  background: transparent;
+  border: none;
+  cursor: pointer;
+  padding: 11px 0;
+  font-family: 'Courier New', Courier, monospace;
+  font-size: 13px;
+  font-weight: bold;
+  letter-spacing: 3px;
+  color: var(--text-secondary);
+  transition: color 0.28s ease, text-shadow 0.28s ease;
+  -webkit-tap-highlight-color: transparent;  /* no gray flash on touch */
+}
+
+.view-switch .switch-option.active {
+  color: var(--accent-orange);
+  text-shadow: 0 0 9px var(--orange-glow), 0 0 18px rgba(216, 152, 112, 0.4);
+}
+
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;
@@ -292,7 +349,7 @@ body::after {
 }
 
 /* ═══════════════════════════════════════════════════ */
-/* MOBILE — STACKED PANELS                             */
+/* MOBILE — ONE VIEW AT A TIME (toggle)                */
 /* ═══════════════════════════════════════════════════ */
 @media (max-width: 760px) {
   body { overflow: auto; }
@@ -304,22 +361,48 @@ body::after {
     padding: 6px;
     gap: 6px;
   }
-  .side-panel { min-height: 0; }
+
+  /* the switch: first element, always visible */
+  .view-switch { display: flex; }
+
+  /* one panel on screen at a time (DOM stays alive — full functionality) */
+  .side-panel { display: none; }
+  .side-panel.active { display: flex; }
+  .side-panel.active {
+    height: calc(100dvh - 76px);   /* viewport minus switch, paddings, gaps */
+    min-height: 0;
+  }
+
   .console-output { font-size: 14px; }
   .cli-prompt, .cli-input { font-size: 16px; }  /* ≥16px prevents iOS focus-zoom */
   .cli-input { width: calc(100% - 26px); padding: 6px 8px; }
-  .matrix-container { padding: 4px; }
-  .matrix-grid { padding: 6px; gap: 2px; max-width: none; }
-  /* cells stay fluid via the base rules — aspect-ratio + 12×1fr fills any width;
-     font-size intentionally NOT reduced: value display size is preserved */
+
+  .matrix-container { padding: 4px; overflow: visible; }
+  .matrix-grid {
+    padding: 6px;
+    gap: 2px;
+    /* square: height auto-follows width via cell aspect-ratio;
+       cap width so the whole square ALSO fits the panel height
+       (covers landscape phones where width > height) */
+    max-width: min(100%, calc(100dvh - 220px));
+  }
+  /* cell font-size intentionally NOT reduced: value display size preserved */
 }
 </style>
 </head>
 <body>
 
 <div class="main-container">
-  <!-- LEFT/TOP: BEBOP (Unified Console) -->
-  <div class="side-panel">
+
+  <!-- MOBILE VIEW SWITCH (hidden on desktop) -->
+  <div class="view-switch" id="viewSwitch" role="tablist" aria-label="Terminal view">
+    <span class="switch-thumb" aria-hidden="true"></span>
+    <button type="button" class="switch-option active" data-view="bebop" role="tab" aria-selected="true">BEBOP</button>
+    <button type="button" class="switch-option" data-view="bigshot" role="tab" aria-selected="false">BIGSHOT</button>
+  </div>
+
+  <!-- BEBOP (Unified Console) -->
+  <div class="side-panel active" id="bebopPanel">
     <div class="panel-header">
       <span class="panel-title">BEBOP</span>
       <span class="panel-mode">GATE SYSTEM</span>
@@ -340,8 +423,8 @@ body::after {
     </div>
   </div>
 
-  <!-- RIGHT/BOTTOM: BIGSHOT (Matrix Only) -->
-  <div class="side-panel">
+  <!-- BIGSHOT (Matrix Only) -->
+  <div class="side-panel" id="bigshotPanel">
     <div class="panel-header">
       <span class="panel-title">BIGSHOT</span>
       <span class="panel-mode" id="bigshotStatus">NO BOUNTY</span>
@@ -361,6 +444,7 @@ body::after {
       <div class="cli-hint">discover • populate • decode • encode • copy • deactivate</div>
     </div>
   </div>
+
 </div>
 
 <script src="ToneRowMatrix.js"></script>
@@ -374,6 +458,9 @@ const elGateCodeDisplay = document.getElementById('gateCodeDisplay');
 const elMatrixGrid      = document.getElementById('matrixGrid');
 const elBigshotStatus   = document.getElementById('bigshotStatus');
 const elBigshotInput    = document.getElementById('bigshotInput');
+const elBebopPanel      = document.getElementById('bebopPanel');
+const elBigshotPanel    = document.getElementById('bigshotPanel');
+const elViewSwitch      = document.getElementById('viewSwitch');
 
 let activeMatrix   = null;
 let activeBountyID = null;
@@ -388,6 +475,38 @@ for (let i = 0; i < 12; i++) {
   const idx = String(i).padStart(2, '0');
   VALID_HANDLES.push('xp' + idx, 'xr' + idx, 'yp' + idx, 'yr' + idx);
 }
+
+/* ── View Switch (mobile one-view-at-a-time) ──────── */
+/* Harmless on desktop: the panels are both visible there
+   regardless of the .active classes, and the switch itself
+   is display:none. Same markup, same script, both platforms. */
+
+function setView(view) {
+  const isBebop = view === 'bebop';
+
+  // slide the thumb
+  elViewSwitch.classList.toggle('bigshot', !isBebop);
+
+  // glow the name of the terminal on screen
+  elViewSwitch.querySelectorAll('.switch-option').forEach(function(btn) {
+    const isActive = btn.dataset.view === view;
+    btn.classList.toggle('active', isActive);
+    btn.setAttribute('aria-selected', isActive ? 'true' : 'false');
+  });
+
+  // show exactly one panel (mobile); DOM stays alive either way
+  elBebopPanel.classList.toggle('active', isBebop);
+  elBigshotPanel.classList.toggle('active', !isBebop);
+}
+
+elViewSwitch.addEventListener('click', function(e) {
+  const btn = e.target.closest('.switch-option');
+  if (btn) {
+    setView(btn.dataset.view);
+    // focus the terminal that just came on screen
+    (btn.dataset.view === 'bebop' ? elBebopInput : elBigshotInput).focus({ preventScroll: true });
+  }
+});
 
 /* ── Utilities ────────────────────────────────────── */
 
@@ -1012,9 +1131,11 @@ elBigshotInput.addEventListener('keydown', function(e) {
 });
 
 document.addEventListener('click', function(e) {
-  if (e.target.closest('.side-panel:nth-child(1)')) {
+  // ignore clicks on the switch itself
+  if (e.target.closest('#viewSwitch')) return;
+  if (e.target.closest('#bebopPanel')) {
     elBebopInput.focus();
-  } else if (e.target.closest('.side-panel:nth-child(2)')) {
+  } else if (e.target.closest('#bigshotPanel')) {
     elBigshotInput.focus();
   }
 });
@@ -1022,6 +1143,7 @@ document.addEventListener('click', function(e) {
 /* ── Initialization ───────────────────────────────── */
 
 updateGateDisplay();
+setView('bebop');   // Bebop on screen at boot (both panels visible on desktop regardless)
 
 printLine(elBebopConsole, '>> TYPE "HELP" FOR COMMANDS', 'info');
 printLine(elBebopConsole, '[bang] BIGSHOT OUTPUT SHOWN HERE WITH [bang] PREFIX', 'radical');
