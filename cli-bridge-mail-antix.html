@@ -88,7 +88,7 @@
 <header>
   <h1>One-Line CLI Mail on antiX</h1>
   <p class="subtitle">A systemd-free Debian box that sends authenticated email through Proton Mail Bridge with msmtp.</p>
-  <p class="meta">Documented for host <code>bolka</code> (FQDN <code>bolka.tmi</code>) · Proton Mail (paid plan, required for Bridge) · antiX Linux (SysVinit/runit, no systemd, no keyring daemons) · Boot automation verified: post-reboot tab-less sends confirmed working · Custom domain <code>postfigure.com</code> active on the account (registrar: Porkbun) — CLI sends as <code>marc@postfigure.com</code> since December 2026</p>
+  <p class="meta">Proton Mail (paid plan, required for Bridge) · antiX Linux (SysVinit/runit, no systemd, no keyring daemons) · Boot automation verified: post-reboot tab-less sends confirmed working · Custom domain <code>postfigure.com</code> active on the account (registrar: Porkbun) — CLI sends as the custom-domain address since December 2026</p>
 </header>
 
 <div class="pipeline">echo "…" | mail -s "Subject" recipient → sendmail shim (msmtp-mta) → msmtp (pinned TLS) → Bridge 127.0.0.1:1025 → Proton servers</div>
@@ -120,9 +120,9 @@
   <tr><td>2</td><td>Proton Mail Bridge</td><td>Holds Proton credentials &amp; keys; local SMTP server on 127.0.0.1:1025</td></tr>
   <tr><td>1</td><td>pass + GPG key</td><td>Encrypted store where Bridge persists its credentials across restarts</td></tr>
 </table>
-<p>On a desktop system, Bridge would normally store credentials in a keyring daemon (GNOME Keyring/KWallet via the Secret Service D-Bus API). This box has none, so <strong>pass</strong> — a GPG-encrypted password store — serves as the backend instead. That substitution, plus cron instead of a systemd service, is what makes this setup antiX-native.</p>
+<p>On a desktop system, Bridge would normally store credentials in a keyring daemon (GNOME Keyring/KWallet via the Secret Service D-Bus API). This setup has none, so <strong>pass</strong> — a GPG-encrypted password store — serves as the backend instead. That substitution, plus cron instead of a systemd service, is what makes this setup antiX-native.</p>
 
-<div class="note"><strong>Ground rules learned the hard way:</strong> never invoke Bridge, pass, or gpg with <code>sudo</code> — they are per-user tools, and running them as root creates root-owned files that later produce <em>Permission denied</em> errors as your normal user. Everything below runs as user <code>f</code>.</div>
+<div class="note"><strong>Ground rules learned the hard way:</strong> never invoke Bridge, pass, or gpg with <code>sudo</code> — they are per-user tools, and running them as root creates root-owned files that later produce <em>Permission denied</em> errors as your normal user. Everything below runs as your regular user.</div>
 
 <h2 id="install">1. Packages</h2>
 <pre><code><span class="cmd">sudo apt install gnupg pass msmtp msmtp-mta mailutils</span></code></pre>
@@ -159,7 +159,7 @@
 <p>Round-trip test — this is the proof that unattended decryption works, which is what Bridge depends on:</p>
 <pre><code><span class="cmd">echo "handshake" | gpg --batch --encrypt --recipient "ProtonMail Bridge" | gpg --batch --decrypt</span>
 <span class="comment"># must print: handshake — with NO password prompt</span></code></pre>
-<p>Permissions hygiene (the store should be <code>700</code> dirs, <code>600</code> files, owned by <code>f</code>):</p>
+<p>Permissions hygiene (the store should be <code>700</code> dirs, <code>600</code> files, owned by your user):</p>
 <pre><code><span class="cmd">find ~/.password-store -type d -exec chmod 700 {} +</span>
 <span class="cmd">find ~/.password-store -type f -exec chmod 600 {} +</span></code></pre>
 
@@ -185,15 +185,15 @@
 auth                on
 tls                 on
 tls_starttls        on
-tls_fingerprint     F9:23:0B:B8:DD:68:FC:6E:3F:60:30:38:81:67:42:CD:EF:EE:EA:AB:67:07:40:DD:C2:BD:E4:4E:64:EC:8B:1A
+tls_fingerprint     01:23:45:67:…:AB:CD:EF:01:23:45:67:89:AB:CD:EF:01:23:45:67:89:AB:CD:EF:01:23:45:67:89:AB:CD:EF
 allow_from_override off
 logfile             ~/.msmtp.log
 
 account             proton-bridge
 host                127.0.0.1
 port                1025
-from                marc@postfigure.com
-user                marc.amoroso@pm.me
+from                you@postfigure.com
+user                you@pm.me
 password            &lt;the-password-from-bridge-"info"&gt;
 
 account default : proton-bridge</code></pre>
@@ -204,8 +204,8 @@ account default : proton-bridge</code></pre>
   <tr><th>Directive</th><th>Why it is there</th></tr>
   <tr><td><code>tls_starttls on</code></td><td>Bridge upgrades an open connection via STARTTLS (no implicit TLS on 1025)</td></tr>
   <tr><td><code>tls_fingerprint</code></td><td>Pins Bridge's self-signed cert; replaces <code>tls_trust_file</code> — do not use both. Note the <strong>colon-separated</strong> format (see §6)</td></tr>
-  <tr><td><code>allow_from_override off</code></td><td>Critical: <code>mail</code> and other callers pass their own envelope sender (<code>f@bolka.tmi</code> — computed from hostname, see §11), which Bridge rejects with <code>554</code>. This directive forces the configured <code>from</code> for every caller</td></tr>
-  <tr><td><code>from</code></td><td>Must match an address Bridge's account is allowed to send as — Bridge enforces the envelope sender. Since December 2026 this is <code>marc@postfigure.com</code> (custom domain; see §12 Case C). The <code>user</code> line is <em>not</em> the sending identity — it stays the account's primary address, which is Bridge's SMTP username</td></tr>
+  <tr><td><code>allow_from_override off</code></td><td>Critical: <code>mail</code> and other callers pass their own envelope sender (<code>user@hostname.tmi</code> — computed from hostname, see §11), which Bridge rejects with <code>554</code>. This directive forces the configured <code>from</code> for every caller</td></tr>
+  <tr><td><code>from</code></td><td>Must match an address Bridge's account is allowed to send as — Bridge enforces the envelope sender. Since December 2026 this is the custom-domain address (see §12 Case C). The <code>user</code> line is <em>not</em> the sending identity — it stays the account's primary address, which is Bridge's SMTP username</td></tr>
 </table>
 
 <h2 id="fingerprint">6. TLS Fingerprint Pinning</h2>
@@ -214,7 +214,7 @@ account default : proton-bridge</code></pre>
 <pre><code><span class="cmd">openssl s_client -starttls smtp -connect 127.0.0.1:1025 &lt;/dev/null 2&gt;/dev/null \
   | openssl x509 -noout -fingerprint -sha256 | cut -d= -f2</span></code></pre>
 <p>Output (colons intact, 64 hex characters + 31 colons = 95 characters):</p>
-<pre><code>F9:23:0B:B8:DD:68:FC:6E:3F:60:30:38:81:67:42:CD:EF:EE:EA:AB:67:07:40:DD:C2:BD:E4:4E:64:EC:8B:1A</code></pre>
+<pre><code>01:23:45:67:89:AB:CD:EF:01:23:45:67:89:AB:CD:EF:01:23:45:67:89:AB:CD:EF:01:23:45:67:89:AB:CD:EF</code></pre>
 <p>To inject it into the config without clipboard contamination:</p>
 <pre><code><span class="cmd">FP=$(openssl s_client -starttls smtp -connect 127.0.0.1:1025 &lt;/dev/null 2&gt;/dev/null \
   | openssl x509 -noout -fingerprint -sha256 | cut -d= -f2)</span>
@@ -225,8 +225,7 @@ account default : proton-bridge</code></pre>
 <h2 id="test">7. Testing the Pipeline</h2>
 <p><strong>Stage 1 — direct msmtp, full SMTP transcript visible:</strong></p>
 <pre><code><span class="cmd">printf 'Subject: msmtp direct test\n\nStraight from msmtp.\n' \
-  | msmtp --debug marc.amoroso@pm.me</span></code></pre>
-<p>(The recipient above predates the custom-domain consolidation — mail to any address of the account lands in the same inbox; subsequent sends may equally target <code>marc@postfigure.com</code>.)</p>
+  | msmtp --debug you@pm.me</span></code></pre>
 <p>Success ends with <code>250 2.0.0 OK: queued</code>. Common failure translations:</p>
 <table>
   <tr><th>Symptom</th><th>Meaning</th></tr>
@@ -236,13 +235,13 @@ account default : proton-bridge</code></pre>
   <tr><td>connection refused</td><td>Bridge isn't running / not listening — <code>pgrep -af protonmail-bridge</code>, <code>ss -tulpn | grep 1025</code></td></tr>
 </table>
 <p><strong>Stage 2 — the ceremonial one-liner through the whole stack:</strong></p>
-<pre><code><span class="cmd">echo "The brass tacks are all tightened." | mail -s "Third time's the charm" marc.amoroso@pm.me</span></code></pre>
+<pre><code><span class="cmd">echo "The brass tacks are all tightened." | mail -s "Third time's the charm" you@pm.me</span></code></pre>
 <p><strong>Forensics:</strong> <code>tail ~/.msmtp.log</code> records every send with <code>from=</code>, recipient, SMTP status, and exit code — the first place to look when anything fails.</p>
 <p><strong>Debugging by stage:</strong> <code>msmtp --debug</code> shows the wire (use it for any transport suspicion); <code>/usr/sbin/sendmail --debug</code> exercises the exact shim path <code>mail</code> uses; mailutils' own <code>--debug-level</code> covers the composer side. Whatever the method, the log afterwards records <code>that</code> it went.</p>
-<p><strong>Delivery:</strong> always verify the inbox — and, for external recipients, the <em>spam folder</em>. First sends to a cold external provider (e.g. Yahoo) may filter despite <code>spf/dkim/dmarc = pass</code>; marking the message "Not spam" warms sender reputation and subsequent sends typically land normally (verified in practice on this box).</p>
+<p><strong>Delivery:</strong> always verify the inbox — and, for external recipients, the <em>spam folder</em>. First sends to a cold external provider may filter despite <code>spf/dkim/dmarc = pass</code>; marking the message "Not spam" warms sender reputation and subsequent sends typically land normally (verified in practice).</p>
 
 <h2 id="cron">8. Boot Automation (cron @reboot)</h2>
-<p>No systemd on this box, so cron's <code>@reboot</code> is the init-agnostic launcher. Bridge runs as a background daemon at boot; no terminal tab is ever needed. <em>Verified on this box: post-reboot sends succeed with zero open tabs.</em></p>
+<p>No systemd on this box, so cron's <code>@reboot</code> is the init-agnostic launcher. Bridge runs as a background daemon at boot; no terminal tab is ever needed. <em>Verified: post-reboot sends succeed with zero open tabs.</em></p>
 
 <div class="warn"><strong>Use <code>--noninteractive</code>, not <code>--cli</code>, for unattended runs.</strong> The CLI mode reads stdin and exits on EOF — feeding it <code>&lt;/dev/null</code> (or a closed cron stdin) kills it within ~2–3 minutes of launch, after initialization completes. The death signature is a burst of <code>context canceled</code> log lines. <code>--noninteractive</code> (short form <code>-n</code>) never touches stdin and is built for exactly this deployment.</div>
 
@@ -251,7 +250,7 @@ account default : proton-bridge</code></pre>
 <span class="cmd">which protonmail-bridge</span></code></pre>
 
 <p>2. Add the entry to <strong>your own</strong> crontab (<code>crontab -e</code>) — never root's:</p>
-<pre><code>@reboot sleep 45 &amp;&amp; pgrep -u f protonmail-bridge &gt;/dev/null || nohup /usr/bin/protonmail-bridge --noninteractive &gt;&gt;~/bridge.log 2&gt;&amp;1 &amp;</code></pre>
+<pre><code>@reboot sleep 45 &amp;&amp; pgrep -u $USER protonmail-bridge &gt;/dev/null || nohup $(which protonmail-bridge) --noninteractive &gt;&gt;$HOME/bridge.log 2&gt;&amp;1 &amp;</code></pre>
 
 <table>
   <tr><th>Piece</th><th>Function</th></tr>
@@ -259,41 +258,41 @@ account default : proton-bridge</code></pre>
   <tr><td><code>sleep 45</code></td><td>Wait for networking before Bridge reaches Proton's servers (tune to this box's boot habits)</td></tr>
   <tr><td><code>pgrep … ||</code></td><td>Dedup guard: skip if a Bridge instance already runs (two Bridges fight over port 1025)</td></tr>
   <tr><td><code>nohup … &amp;</code></td><td>Detach from cron's context; the process survives independently</td></tr>
-  <tr><td><code>&gt;&gt;~/bridge.log 2&gt;&amp;1</code></td><td>Append-mode, both streams (stdout and stderr) — diagnostics accumulate across boots</td></tr>
+  <tr><td><code>&gt;&gt;$HOME/bridge.log 2&gt;&amp;1</code></td><td>Append-mode, both streams (stdout and stderr) — diagnostics accumulate across boots</td></tr>
 </table>
 <p>(The trailing <code>&amp;</code> backgrounds the whole chain; omitting it is equally fine — cron then simply considers the job perpetually running. The <code>EOF … context canceled</code> cascade you may see in <code>bridge.log</code> at shutdown or SIGTERM is a graceful exit signature, not a fault.)</p>
 
 <p>3. Post-reboot commissioning sequence:</p>
 <pre><code><span class="cmd">uptime -s</span>                          <span class="comment"># T₀: kernel boot, for the timeline</span>
-<span class="cmd">pgrep -u f -af protonmail-bridge</span>  <span class="comment"># resurrected?</span>
+<span class="cmd">pgrep -u $USER -af protonmail-bridge</span>  <span class="comment"># resurrected?</span>
 <span class="cmd">ss -tulpn | grep 1025</span>             <span class="comment"># LISTENing on 127.0.0.1:1025?</span>
-<span class="cmd">head -n 3 ~/bridge.log</span>             <span class="comment"># its first act, timestamped</span>
-<span class="cmd">echo "Tab-less and thriving." | mail -s "Boot resurrection confirmed" marc@postfigure.com</span></code></pre>
+<span class="cmd">head -n 3 $HOME/bridge.log</span>         <span class="comment"># its first act, timestamped</span>
+<span class="cmd">echo "Tab-less and thriving." | mail -s "Boot resurrection confirmed" you@postfigure.com</span></code></pre>
 
 <div class="note"><strong>Limits of cron as supervisor:</strong> <code>@reboot</code> launches but does not monitor. If Bridge dies mid-session it stays down until the next reboot. The upgrade path is a timed watchdog — the same guarded line on <code>*/5 * * * *</code> instead of <code>@reboot</code> — which re-launches every five minutes if (and only if) Bridge is absent.</div>
 
-<p>For one-off maintenance requiring the CLI (<code>login</code> for an added account, <code>info</code>), stop the background instance first (<code>pkill -u f -f protonmail-bridge</code>), use <code>protonmail-bridge --cli</code> in a foreground tab, quit, and relaunch the daemon by hand or reboot.</p>
+<p>For one-off maintenance requiring the CLI (<code>login</code> for an added account, <code>info</code>), stop the background instance first (<code>pkill -u $USER -f protonmail-bridge</code>), use <code>protonmail-bridge --cli</code> in a foreground tab, quit, and relaunch the daemon by hand or reboot.</p>
 
 <h2 id="ledger">9. Troubleshooting Ledger</h2>
 <p>Every failure this configuration actually produced, and its resolution — because each one cost an evening and shouldn't cost another:</p>
 <table>
   <tr><th>Symptom</th><th>Cause</th><th>Fix</th></tr>
   <tr><td><code>WARN … failed to open secretservice session: The name org.freedesktop.secrets was not provided</code></td><td>No keyring daemon on antiX (expected)</td><td>Cosmetic <em>if</em> pass fallback works — verify via the no-relogin persistence test (§4)</td></tr>
-  <tr><td><code>Permission denied: ~/.password-store/.gpg-id</code></td><td>Root-owned files from a past <code>sudo</code> invocation</td><td><code>sudo chown -R f:f ~/.password-store ~/.gnupg</code>; never sudo these tools again</td></tr>
+  <tr><td><code>Permission denied: ~/.password-store/.gpg-id</code></td><td>Root-owned files from a past <code>sudo</code> invocation</td><td><code>sudo chown -R $USER:$USER ~/.password-store ~/.gnupg</code>; never sudo these tools again</td></tr>
   <tr><td><code>invalid argument … for command tls_fingerprint</code></td><td>Fingerprint pasted without colons</td><td>Use the colon-separated form (§6); msmtp rejects bare hex</td></tr>
-  <tr><td><code>mail: cannot send message: Process exited with a non-zero status</code> while direct msmtp works</td><td><code>mail</code> overrode the envelope sender with <code>f@&lt;fqdn&gt;</code> (then <code>bolka.bolka.dot</code>, now <code>bolka.tmi</code>); Bridge replied <code>554</code> (see §11)</td><td><code>allow_from_override off</code> in the defaults section</td></tr>
+  <tr><td><code>mail: cannot send message: Process exited with a non-zero status</code> while direct msmtp works</td><td><code>mail</code> overrode the envelope sender with <code>user@&lt;fqdn&gt;</code> (then <code>hostname.old</code>, now <code>hostname.tmi</code>); Bridge replied <code>554</code> (see §11)</td><td><code>allow_from_override off</code> in the defaults section</td></tr>
   <tr><td>Bridge found dead ~2–3 min after boot; <code>EOF</code> + <code>context canceled</code> in bridge.log</td><td><code>--cli</code> mode reads stdin, got EOF, exited</td><td>Use <code>--noninteractive</code> in the crontab (§8)</td></tr>
   <tr><td>First external mail lands in recipient's spam</td><td>Cold sender reputation, despite spf/dkim/dmarc pass</td><td>Recipient marks "Not spam"; correspond normally; reputation warms within days</td></tr>
   <tr><td>Debconf: "Enable AppArmor support?" (msmtp)</td><td>Optional kernel-security profiles</td><td>Decline on this box: stock profiles trip corner-case configs with opaque denials; the <code>apparmor</code> package is not even installed (<code>dpkg -l</code> shows <code>un</code>)</td></tr>
 </table>
-<p class="meta">Ledger note, December 2026: the custom-domain consolidation (§12 Case C) produced <strong>zero new failure modes</strong> — the <code>from</code>-line change was accepted silently on the first send, as predicted. The DNS side had its own learning moments (record conventions, Porkbun defaults), documented in §12 rather than here, since this ledger covers the CLI/Bridge stack.</p>
+<p class="meta">Ledger note, December 2026: the custom-domain consolidation (§12 Case C) produced <strong>zero new failure modes</strong> — the <code>from</code>-line change was accepted silently on the first send, as predicted. The DNS side had its own learning moments (record conventions, registrar defaults), documented in §12 rather than here, since this ledger covers the CLI/Bridge stack.</p>
 
 <h2 id="maintenance">10. Maintenance</h2>
 <ul>
   <li><strong>Fingerprint drift:</strong> if Bridge is ever wiped and reinstalled, it mints a new certificate and SMTP credentials. Symptoms: loud fingerprint-mismatch (direct) or auth failure. Fix: re-run §6 for the fingerprint, re-read <code>info</code> for <code>user</code>/<code>password</code>. Thirty seconds once diagnosed.</li>
   <li><strong>Password rotation:</strong> if Bridge regenerates account credentials (e.g., after removing/re-adding the account), update <code>user</code> and <code>password</code> from a fresh <code>info</code>.</li>
-  <li><strong>Identity posture:</strong> <code>from</code> is <code>marc@postfigure.com</code> (custom domain); <code>user</code> remains the account's primary address (<code>marc.amoroso@pm.me</code>) — Bridge's SMTP username does not follow the sending identity. Re-verify after any account restructuring.</li>
-  <li><strong>Custom-domain DNS:</strong> the mail records (MX, SPF, DKIM ×3, DMARC) live in Porkbun's DNS console alongside the web records and are independent of them. If a third-party sender service is ever added (newsletter tool, form mailer), merge its <code>include:</code> string into the <em>single existing</em> SPF TXT record — never add a second SPF record.</li>
+  <li><strong>Identity posture:</strong> <code>from</code> is the custom-domain address (<code>you@postfigure.com</code>); <code>user</code> remains the account's primary address (<code>you@pm.me</code>) — Bridge's SMTP username does not follow the sending identity. Re-verify after any account restructuring.</li>
+  <li><strong>Custom-domain DNS:</strong> the mail records (MX, SPF, DKIM ×3, DMARC) live in the registrar's DNS console alongside the web records and are independent of them. If a third-party sender service is ever added (newsletter tool, form mailer), merge its <code>include:</code> string into the <em>single existing</em> SPF TXT record — never add a second SPF record.</li>
   <li><strong>Domain renewal:</strong> the domain is the keystone of both the email identity and the website. Auto-renew stays on at the registrar; a lapse silences the address <em>and</em> the site simultaneously.</li>
   <li><strong>Log growth:</strong> both <code>~/bridge.log</code> (append per boot) and <code>~/.msmtp.log</code> (append per send) grow monotonically — glance at <code>ls -lh</code> occasionally.</li>
   <li><strong>Secrets posture:</strong> the GPG key has no passphrase by design; the pass store's confidentiality rests on file permissions. Acceptable on a single-user box — but that is the boundary.</li>
@@ -309,33 +308,33 @@ account default : proton-bridge</code></pre>
   <li>Bridge relaunch shows the account without re-login</li>
   <li><code>pass ls</code> shows the bridge-vault-key namespace</li>
   <li>Stage 1 direct msmtp: <code>250 2.0.0 OK: queued</code></li>
-  <li>Stage 2 one-liner: log line shows <code>from=marc.amoroso@pm.me … exitcode=EX_OK</code> <em>(at commissioning; now <code>from=marc@postfigure.com</code> — see §12 Case C)</em></li>
-  <li><code>ls -la ~/.msmtprc</code> shows mode <code>-rw-------</code> owned by <code>f</code></li>
+  <li>Stage 2 one-liner: log line shows <code>from=&lt;your-address&gt; … exitcode=EX_OK</code></li>
+  <li><code>ls -la ~/.msmtprc</code> shows mode <code>-rw-------</code> owned by your user</li>
   <li>After reboot: <code>pgrep</code>, <code>ss</code>, and a tab-less test mail all pass <em>(verified on this box)</em></li>
-  <li>Post-consolidation: one-liner as <code>marc@postfigure.com</code> accepted first try, log shows <code>from=marc@postfigure.com … exitcode=EX_OK</code></li>
+  <li>Post-consolidation: one-liner as the custom-domain address accepted first try, log shows <code>from=you@postfigure.com … exitcode=EX_OK</code></li>
 </ul>
 
 <h2 id="envelope-sender">11. The Envelope Sender &amp; the Hostname</h2>
 
 <h3>Where the default sender comes from</h3>
-<p>When <code>mail</code> composes a message without an explicit sender, it constructs one by Unix convention: <code>username@fqdn</code>. On this box that yields <code>f@bolka.tmi</code>. The two name pieces come from different sources:</p>
+<p>When <code>mail</code> composes a message without an explicit sender, it constructs one by Unix convention: <code>username@fqdn</code>. On a box with hostname <code>hostname.tmi</code> and user <code>user</code>, that yields <code>user@hostname.tmi</code>. The two name pieces come from different sources:</p>
 <table>
   <tr><th>Piece</th><th>Source</th><th>Inspect it</th></tr>
-  <tr><td><code>f</code></td><td>Your Unix username (the user running <code>mail</code>)</td><td><code>whoami</code></td></tr>
-  <tr><td><code>bolka</code> + <code>tmi</code></td><td>Short hostname from <code>/etc/hostname</code>; FQDN woven via <code>/etc/hosts</code> (line: <code>127.0.1.1  bolka.tmi  bolka</code>)</td><td><code>hostname</code>, <code>hostname --fqdn</code></td></tr>
+  <tr><td><code>user</code></td><td>Your Unix username (the user running <code>mail</code>)</td><td><code>whoami</code></td></tr>
+  <tr><td><code>hostname</code> + <code>tmi</code></td><td>Short hostname from <code>/etc/hostname</code>; FQDN woven via <code>/etc/hosts</code> (line: <code>127.0.1.1  hostname.tmi  hostname</code>)</td><td><code>hostname</code>, <code>hostname --fqdn</code></td></tr>
 </table>
-<p><code>/etc/hosts</code> on this box also carries the antiX Advert Blocker's large sinkhole region between its markers — hand-maintained entries belong <em>outside</em> those markers or the blocker's updates will sweep them. Below the blocker's <code># END</code> marker sits the box's self-name line, which is exactly the entry that makes <code>hostname --fqdn</code> resolve.</p>
+<p><code>/etc/hosts</code> may also carry an ad-blocker's large sinkhole region between its markers — hand-maintained entries belong <em>outside</em> those markers or the blocker's updates will sweep them. Below the blocker's <code># END</code> marker sits the box's self-name line, which is exactly the entry that makes <code>hostname --fqdn</code> resolve.</p>
 
 <h3>What purpose the envelope sender serves</h3>
-<p>In SMTP, the <strong>envelope sender</strong> (the <code>MAIL FROM:</code> command, distinct from the human-visible <code>From:</code> header) is the return path for the transaction. <code>mail</code> doesn't know about Bridge or Proton — it behaves like a classical Unix mailer addressing "local user on this machine," so it constructs <code>f@bolka.tmi</code>, stamps the message with it, and hands the result to the sendmail shim, which passes it to msmtp as a <em>sender override</em>. That's how it reached <code>~/.msmtp.log</code> as <code>from=f@bolka.tmi</code> (formerly <code>f@bolka.bolka.dot</code>), and how Bridge — which only accepts senders belonging to its logged-in account — rejected it with <code>554</code>.</p>
+<p>In SMTP, the <strong>envelope sender</strong> (the <code>MAIL FROM:</code> command, distinct from the human-visible <code>From:</code> header) is the return path for the transaction. <code>mail</code> doesn't know about Bridge or Proton — it behaves like a classical Unix mailer addressing "local user on this machine," so it constructs <code>user@hostname.tmi</code>, stamps the message with it, and hands the result to the sendmail shim, which passes it to msmtp as a <em>sender override</em>. That's how it reached <code>~/.msmtp.log</code> as <code>from=user@hostname.tmi</code> (formerly <code>user@hostname.old</code>), and how Bridge — which only accepts senders belonging to its logged-in account — rejected it with <code>554</code>.</p>
 <p>This is why the machine-wide defense is <code>allow_from_override off</code> in <code>~/.msmtprc</code>: the default exists, but msmtp now ignores it, and the <code>from</code> line in the config rules every caller. With that in place, the hostname-derived sender is defanged — computed, offered, refused, harmless. It remains visible in some log lines and is worth understanding rather than fearing.</p>
 
-<div class="note"><strong>Hostname ↔ CLI mail: the brief version.</strong> The hostname (<code>/etc/hostname</code> + the self-name line in <code>/etc/hosts</code>) affects <em>nothing on the wire</em>: msmtp dials Bridge numerically (<code>127.0.0.1:1025</code>), Bridge serves loopback, and the sending identity is pinned in <code>~/.msmtprc</code> (protected by <code>allow_from_override off</code>). What the hostname touches is only the <em>computed default</em> sender that <code>mail</code> offers before being overridden — renaming the host (here: <code>bolka.bolka.dot</code> → <code>bolka.tmi</code> via the <code>/etc/hosts</code> line) merely changes that cosmetic computation, verified on this box by an unchanged, successful send afterwards. The one caveat to remember: if the self-name line in <code>/etc/hosts</code> were ever broken or removed, the box's own name would fail to resolve — symptom: <code>sudo: unable to resolve host …</code> — so test hostname edits with <code>sudo -v</code> and <code>hostname --fqdn</code>. If <code>/etc/mailname</code> ever exists, keep it consistent with the <code>/etc/hosts</code> self-name.</div>
+<div class="note"><strong>Hostname ↔ CLI mail: the brief version.</strong> The hostname (<code>/etc/hostname</code> + the self-name line in <code>/etc/hosts</code>) affects <em>nothing on the wire</em>: msmtp dials Bridge numerically (<code>127.0.0.1:1025</code>), Bridge serves loopback, and the sending identity is pinned in <code>~/.msmtprc</code> (protected by <code>allow_from_override off</code>). What the hostname touches is only the <em>computed default</em> sender that <code>mail</code> offers before being overridden — renaming the host (here: <code>hostname.old</code> → <code>hostname.tmi</code> via the <code>/etc/hosts</code> line) merely changes that cosmetic computation, verified by an unchanged, successful send afterwards. The one caveat to remember: if the self-name line in <code>/etc/hosts</code> were ever broken or removed, the box's own name would fail to resolve — symptom: <code>sudo: unable to resolve host …</code> — so test hostname edits with <code>sudo -v</code> and <code>hostname --fqdn</code>. If <code>/etc/mailname</code> ever exists, keep it consistent with the <code>/etc/hosts</code> self-name.</div>
 
 <h4>Useful levers, if ever needed</h4>
 <p>Ordered from most targeted to most global:</p>
 <ol>
-  <li><strong>Give mailutils a proper mail domain</strong> (targeted): <code>echo "tmi" | sudo tee /etc/mailname</code> or a <code>maildomain</code> statement in <code>/etc/mailutils.conf</code> — changes what <code>mail</code> <em>computes</em> as its default sender. Hygiene only; <code>allow_from_override off</code> still wins on the wire.</li>
+  <li><strong>Give mailutils a proper mail domain</strong> (targeted): <code>echo "example" | sudo tee /etc/mailname</code> or a <code>maildomain</code> statement in <code>/etc/mailutils.conf</code> — changes what <code>mail</code> <em>computes</em> as its default sender. Hygiene only; <code>allow_from_override off</code> still wins on the wire.</li>
   <li><strong>Rename the host</strong> (global): edit <code>/etc/hostname</code> and the <code>/etc/hosts</code> self-name line together, reboot. Machine-identity decision, not a mail decision — mail follows automatically via the computed default, and the pipeline itself is indifferent.</li>
   <li><strong>Change the actual sending identity</strong> (the real lever): the <code>from</code> line in <code>~/.msmtprc</code> — see §12. Under the current design this is the only value with real-world effect; the computed default is background radiation.</li>
   <li><strong>Per-script senders</strong>: invoke msmtp directly with account selection (<code>msmtp -a secondary …</code>) rather than relying on any default — stays inside Bridge's accepted-identity set.</li>
@@ -350,10 +349,10 @@ account default : proton-bridge</code></pre>
 <ol>
   <li>Add the address as an <strong>alias</strong> in Proton Mail: <em>Settings → All settings → My addresses / aliases</em> (paid plans allow additional aliases on the same account).</li>
   <li>Edit one line in <code>~/.msmtprc</code>:
-<pre><code>from    marc.amoroso@pm.me</code></pre>
+<pre><code>from    you@pm.me</code></pre>
 becomes, for example:
 <pre><code>from    second.address@pm.me</code></pre></li>
-  <li>Re-test: <code>echo "New identity." | mail -s "From line test" marc.amoroso@pm.me</code></li>
+  <li>Re-test: <code>echo "New identity." | mail -s "From line test" you@pm.me</code></li>
 </ol>
 <p>Bridge accepts any address belonging to its logged-in account, so no Bridge-side change is needed — the envelope sender and the <code>From:</code> header both follow the msmtp config.</p>
 
@@ -362,15 +361,15 @@ becomes, for example:
 <pre><code>account        primary
 host           127.0.0.1
 port           1025
-from           marc@postfigure.com
-user           marc.amoroso@pm.me
+from           you@postfigure.com
+user           you@pm.me
 password       &lt;bridge-password&gt;
 
 account        secondary
 host           127.0.0.1
 port           1025
-from           marc.amoroso@pm.me
-user           marc.amoroso@pm.me
+from           second.address@pm.me
+user           you@pm.me
 password       &lt;bridge-password&gt;
 
 account default : primary</code></pre>
@@ -379,13 +378,13 @@ account default : primary</code></pre>
 <span class="cmd">echo "Hello." | mail -s "Primary" someone@example.com</span>
 <span class="comment"># chosen identity (msmtp direct):</span>
 <span class="cmd">printf 'Subject: Secondary\n\nHello.\n' | msmtp -a secondary someone@example.com</span></code></pre>
-<p>The <code>mail</code> command always uses the <code>account default</code> identity, so set the default to whichever address you use most; per-send switching requires invoking msmtp directly (as above) or an MUA like mutt. <em>Status on this box: remains a contingency — a single default identity is in use.</em></p>
+<p>The <code>mail</code> command always uses the <code>account default</code> identity, so set the default to whichever address you use most; per-send switching requires invoking msmtp directly (as above) or an MUA like mutt. <em>Status: remains a contingency — a single default identity is in use.</em></p>
 
 <h3>Case C — a custom-domain address <em>(commissioned December 2026)</em></h3>
 <p>The hypothesis recorded here ("if you later procure a domain…") became operational fact. The account of what was actually done, for the next reader:</p>
 <ol>
   <li><strong>Domain procured and verified.</strong> <code>postfigure.com</code> registered at Porkbun (WHOIS privacy free, auto-renew on, registrar lock on). Added in Proton via <em>Settings → All settings → Organization → Domain names → Add domain</em>.</li>
-  <li><strong>DNS records at Porkbun</strong> — values copied verbatim from Proton's setup wizard, which validates each with a live lookup (green checkmarks were the acceptance criterion, not field formatting):
+  <li><strong>DNS records at the registrar</strong> — values copied verbatim from Proton's setup wizard, which validates each with a live lookup (green checkmarks were the acceptance criterion, not field formatting):
     <ul>
       <li>TXT verification record (<code>protonmail-verification=…</code>)</li>
       <li>MX ×2 on the root: <code>mail.protonmail.ch.</code> (priority 10), <code>mailsec.protonmail.ch.</code> (priority 20)</li>
@@ -394,17 +393,17 @@ account default : primary</code></pre>
       <li>DMARC: TXT at <code>_dmarc</code></li>
     </ul>
   </li>
-  <li><strong>Porkbun's factory defaults removed</strong>: the parking ALIAS/CNAME pointing at <code>uixie.porkbun.com</code>, the default MX pair (<code>fwd1/fwd2.porkbun.com</code>), and the default SPF TXT (<code>v=spf1 include:_spf.porkbun.com ~all</code>). Leaving any default MX/SPF alongside Proton's would have split or broken mail routing.</li>
-  <li><strong>Address created:</strong> <code>marc@postfigure.com</code> via <em>Domain names → Add address</em>; send/receive verified before touching the CLI side.</li>
-  <li><strong>Consolidation proper — one line:</strong> in <code>~/.msmtprc</code>, <code>from marc.amoroso@pm.me</code> → <code>from marc@postfigure.com</code>. The <code>user</code>/<code>password</code> pair (Bridge's SMTP credentials) was left untouched — it is the account's primary address, not the sending identity, and Bridge does not require it to change.</li>
-  <li><strong>Verification:</strong> re-test one-liner accepted on the first attempt; <code>tail ~/.msmtp.log</code> shows <code>from=marc@postfigure.com … exitcode=EX_OK</code>. Zero new entries in the §9 ledger.</li>
+  <li><strong>Registrar's factory defaults removed</strong>: the parking ALIAS/CNAME pointing at a placeholder hostname, the default MX pair (<code>fwd1/fwd2.porkbun.com</code>), and the default SPF TXT (<code>v=spf1 include:_spf.porkbun.com ~all</code>). Leaving any default MX/SPF alongside Proton's would have split or broken mail routing.</li>
+  <li><strong>Address created:</strong> via <em>Domain names → Add address</em>; send/receive verified before touching the CLI side.</li>
+  <li><strong>Consolidation proper — one line:</strong> in <code>~/.msmtprc</code>, <code>from you@pm.me</code> → <code>from you@postfigure.com</code>. The <code>user</code>/<code>password</code> pair (Bridge's SMTP credentials) was left untouched — it is the account's primary address, not the sending identity, and Bridge does not require it to change.</li>
+  <li><strong>Verification:</strong> re-test one-liner accepted on the first attempt; <code>tail ~/.msmtp.log</code> shows <code>from=you@postfigure.com … exitcode=EX_OK</code>. Zero new entries in the §9 ledger.</li>
 </ol>
-<div class="note"><strong>Porkbun conventions worth remembering</strong> (learned during the DNS pass): the root domain is a <em>blank Host field</em> where Proton's wizard writes <code>@</code>; minimum TTL is 600 seconds; hostname values in MX/CNAME answers were entered with their trailing dot and confirmed via <code>dig</code>/whatsmydns.net when any wizard check lagged. All of it converged to green.</div>
+<div class="note"><strong>Registrar conventions worth remembering</strong> (learned during the DNS pass): the root domain is a <em>blank Host field</em> where Proton's wizard writes <code>@</code>; minimum TTL is 600 seconds; hostname values in MX/CNAME answers were entered with their trailing dot and confirmed via <code>dig</code>/whatsmydns.net when any wizard check lagged. All of it converged to green.</div>
 <p>What Bridge enforces either way: any envelope sender that is not an address of the logged-in account is rejected with <code>554 5.0.0 Error: The sender or recipient address is not valid</code> — the same error that exposed the hostname-derived override in §9. If a from-change produces that error, the address isn't (yet) an alias/address on the Proton account; fix it on the Proton side, not in the config.</p>
-<p><em>Adjacent track, for completeness:</em> postfigure.com also serves a web presence via GitHub Pages (apex A/AAAA records plus a <code>www</code> CNAME in the same Porkbun zone). Web and mail records are independent by design — pointing the domain at a web host touched nothing in this pipeline, and vice versa.</p>
+<p><em>Adjacent track, for completeness:</em> postfigure.com also serves a web presence via GitHub Pages (apex A/AAAA records plus a <code>www</code> CNAME in the same DNS zone). Web and mail records are independent by design — pointing the domain at a web host touched nothing in this pipeline, and vice versa.</p>
 
 <footer>
-Compiled from the commissioning of this machine, December 2026 · Stack: GPG → pass → Proton Mail Bridge (headless, --noninteractive) → msmtp (SHA256-pinned, allow_from_override off) → mailutils · Init: SysVinit/runit via cron @reboot · Boot automation and end-to-end sends verified on this box · Host self-name: bolka.tmi (renamed from bolka.bolka.dot via /etc/hosts; pipeline verified unaffected) · Sending identity: marc@postfigure.com — custom domain registered at Porkbun, DNS records per §12 Case C, consolidation verified with zero new failure modes · Web presence: postfigure.com → GitHub Pages (independent of mail records) · Every failure mode in the ledger above was observed, diagnosed, and closed on this machine before being recorded here.
+Compiled from the commissioning of this machine, December 2026 · Stack: GPG → pass → Proton Mail Bridge (headless, --noninteractive) → msmtp (SHA256-pinned, allow_from_override off) → mailutils · Init: SysVinit/runit via cron @reboot · Boot automation and end-to-end sends verified on this box · Sending identity: a custom-domain address via Proton — records per §12 Case C, consolidation verified with zero new failure modes · Web presence: postfigure.com → GitHub Pages (independent of mail records) · Every failure mode in the ledger above was observed, diagnosed, and closed on this machine before being recorded here · <em>Public edition: usernames, hostnames, machine names, and personal addresses are genericized; the original master retains the live values.</em>
 </footer>
 
 </body>
