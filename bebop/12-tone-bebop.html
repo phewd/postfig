@@ -7,7 +7,7 @@
 <link href="ToneRowMatrix.js" rel="preload" as="script">
 <style>
 /* ═══════════════════════════════════════════════════ */
-/* BEBOP AESTHETIC PALETTE - MUTED/DARK */
+/* BEBOP AESTHETIC PALETTE - MUTED/DARK                */
 /* ═══════════════════════════════════════════════════ */
 :root {
   --bg-dark: #0d0f14;
@@ -33,6 +33,8 @@ body {
   color: var(--text-primary);
   font-family: 'Courier New', Courier, monospace;
   min-height: 100vh;
+  height: 100vh;
+  height: 100dvh;
   display: flex;
   justify-content: center;
   align-items: stretch;
@@ -77,6 +79,7 @@ body::after {
   display: flex;
   width: 100vw;
   height: 100vh;
+  height: 100dvh;
   padding: 10px;
   gap: 10px;
   z-index: 1;
@@ -275,12 +278,47 @@ body::after {
 ::-webkit-scrollbar-thumb:hover {
   background: #3a4050;
 }
+
+/* ═══════════════════════════════════════════════════ */
+/* MOBILE — STACKED PANELS                             */
+/* Panels stack vertically, both fully functional;     */
+/* page scrolls between the two cockpits.              */
+/* ═══════════════════════════════════════════════════ */
+@media (max-width: 760px) {
+  body { overflow: auto; }
+  .main-container {
+    flex-direction: column;
+    height: auto;
+    min-height: 100vh;
+    min-height: 100dvh;
+    padding: 6px;
+    gap: 6px;
+  }
+  .side-panel { min-height: 0; }
+  .console-output { font-size: 14px; }
+  .cli-input, .cli-prompt { font-size: 16px; }  /* ≥16px prevents iOS focus-zoom */
+  .cli-input { width: calc(100% - 26px); }
+  .matrix-container { padding: 4px; }
+  .matrix-grid {
+    min-width: 0;
+    width: 100%;
+    padding: 8px;
+    gap: 2px;
+  }
+  .matrix-cell {
+    width: auto;
+    height: auto;
+    aspect-ratio: 1;      /* fluid cells: 12 columns fill any width */
+    font-size: 12px;
+    min-width: 0;
+  }
+}
 </style>
 </head>
 <body>
 
 <div class="main-container">
-  <!-- LEFT SIDE: BEBOP (Unified Console) -->
+  <!-- LEFT/TOP: BEBOP (Unified Console) -->
   <div class="side-panel">
     <div class="panel-header">
       <span class="panel-title">BEBOP</span>
@@ -296,13 +334,13 @@ body::after {
     </div>
 
     <div class="cli-section">
-      <span class="cli-prompt">&gt;</span>
-      <input type="text" class="cli-input" id="bebopInput" placeholder="enter command..." autocomplete="off" autofocus>
+      <span class="cli-prompt">$</span>
+      <input type="text" class="cli-input" id="bebopInput" placeholder="enter command..." autocomplete="off">
       <div class="cli-hint">gate code • gate sequence • navigate • (re)route • expand • record • copy • clear • help</div>
     </div>
   </div>
 
-  <!-- RIGHT SIDE: BIGSHOT (Matrix Only) -->
+  <!-- RIGHT/BOTTOM: BIGSHOT (Matrix Only) -->
   <div class="side-panel">
     <div class="panel-header">
       <span class="panel-title">BIGSHOT</span>
@@ -318,7 +356,7 @@ body::after {
     </div>
 
     <div class="cli-section">
-      <span class="cli-prompt">$</span>
+      <span class="cli-prompt">!</span>
       <input type="text" class="cli-input" id="bigshotInput" placeholder="enter bigshot command..." autocomplete="off">
       <div class="cli-hint">discover • populate • decode • encode • copy • deactivate</div>
     </div>
@@ -744,7 +782,7 @@ function processBebopCommand(raw) {
   const arg = parts.slice(1).join(' ');
   const argFromOpt = parts.slice(2).join(' ');
 
-  printLine(elBebopConsole, '> ' + raw, 'info');
+  printLine(elBebopConsole, '$ ' + raw, 'info');
 
   switch (cmd) {
     case '':
@@ -838,25 +876,25 @@ function processBigshotCommand(raw) {
   const cmd = parts[0] ? parts[0].toLowerCase() : '';
   const arg = parts.slice(1).join(' ');
 
-  printLine(elBebopConsole, '[Radical] $ ' + raw, 'radical');
+  printLine(elBebopConsole, '[bang] ! ' + raw, 'radical');
 
   switch (cmd) {
     case '':
       return;
 
     case 'help':
-      printLine(elBebopConsole, '[Radical] BIGSHOT COMMANDS:', 'radical');
-      printLine(elBebopConsole, '[Radical]   discover       random matrix', 'radical');
-      printLine(elBebopConsole, '[Radical]   populate [id]  custom bounty id', 'radical');
-      printLine(elBebopConsole, '[Radical]   decode [key]   transliterate (A,A#,B...)', 'radical');
-      printLine(elBebopConsole, '[Radical]   encode         numerical format', 'radical');
-      printLine(elBebopConsole, '[Radical]   copy           copy bounty id', 'radical');
-      printLine(elBebopConsole, '[Radical]   deactivate     clear matrix', 'radical');
+      printLine(elBebopConsole, '[bang] BIGSHOT COMMANDS:', 'radical');
+      printLine(elBebopConsole, '[bang]   discover       random matrix', 'radical');
+      printLine(elBebopConsole, '[bang]   populate [id]  custom bounty id', 'radical');
+      printLine(elBebopConsole, '[bang]   decode [key]   transliterate (A,A#,B...)', 'radical');
+      printLine(elBebopConsole, '[bang]   encode         numerical format', 'radical');
+      printLine(elBebopConsole, '[bang]   copy           copy bounty id', 'radical');
+      printLine(elBebopConsole, '[bang]   deactivate     clear matrix', 'radical');
       break;
 
     case 'discover': {
       if (typeof ToneRowMatrix === 'undefined') {
-        printLine(elBebopConsole, '[Radical] ERROR: ToneRowMatrix.js not loaded', 'alert');
+        printLine(elBebopConsole, '[bang] ERROR: ToneRowMatrix.js not loaded', 'alert');
         return;
       }
       const m = new ToneRowMatrix();
@@ -866,17 +904,17 @@ function processBigshotCommand(raw) {
       decodeKey = null;
       decodeKeyName = null;
       renderMatrix();
-      printLine(elBebopConsole, '[Radical] DISCOVERED: ' + id, 'success');
+      printLine(elBebopConsole, '[bang] DISCOVERED: ' + id, 'success');
       break;
     }
 
     case 'populate': {
       if (typeof ToneRowMatrix === 'undefined') {
-        printLine(elBebopConsole, '[Radical] ERROR: ToneRowMatrix.js not loaded', 'alert');
+        printLine(elBebopConsole, '[bang] ERROR: ToneRowMatrix.js not loaded', 'alert');
         return;
       }
       if (!arg) {
-        printLine(elBebopConsole, '[Radical] USAGE: populate [bountyId]', 'warn');
+        printLine(elBebopConsole, '[bang] USAGE: populate [bountyId]', 'warn');
         return;
       }
       try {
@@ -886,74 +924,74 @@ function processBigshotCommand(raw) {
         decodeKey = null;
         decodeKeyName = null;
         renderMatrix();
-        printLine(elBebopConsole, '[Radical] LOADED: ' + arg, 'success');
+        printLine(elBebopConsole, '[bang] LOADED: ' + arg, 'success');
       } catch (e) {
-        printLine(elBebopConsole, '[Radical] ERROR: ' + e.message, 'alert');
+        printLine(elBebopConsole, '[bang] ERROR: ' + e.message, 'alert');
       }
       break;
     }
 
     case 'decode': {
       if (!activeMatrix) {
-        printLine(elBebopConsole, '[Radical] ERROR: no active matrix', 'alert');
+        printLine(elBebopConsole, '[bang] ERROR: no active matrix', 'alert');
         return;
       }
       if (!arg) {
-        printLine(elBebopConsole, decodeKey !== null ? '[Radical] CURRENT: ' + decodeKeyName : '[Radical] NOT DECODING', 'info');
+        printLine(elBebopConsole, decodeKey !== null ? '[bang] CURRENT: ' + decodeKeyName : '[bang] NOT DECODING', 'info');
         return;
       }
       const idx = pitchNameToIndex(arg);
       if (idx === null) {
-        printLine(elBebopConsole, '[Radical] INVALID KEY: ' + arg, 'alert');
+        printLine(elBebopConsole, '[bang] INVALID KEY: ' + arg, 'alert');
         return;
       }
       decodeKey = idx;
       decodeKeyName = PITCH_CLASS_NAMES[idx];
       renderMatrix();
-      printLine(elBebopConsole, '[Radical] DECODED WITH: ' + decodeKeyName, 'success');
+      printLine(elBebopConsole, '[bang] DECODED WITH: ' + decodeKeyName, 'success');
       break;
     }
 
     case 'encode': {
       if (!activeMatrix) {
-        printLine(elBebopConsole, '[Radical] ERROR: no active matrix', 'alert');
+        printLine(elBebopConsole, '[bang] ERROR: no active matrix', 'alert');
         return;
       }
       if (decodeKey === null) {
-        printLine(elBebopConsole, '[Radical] ALREADY ENCODED', 'info');
+        printLine(elBebopConsole, '[bang] ALREADY ENCODED', 'info');
         return;
       }
       decodeKey = null;
       decodeKeyName = null;
       renderMatrix();
-      printLine(elBebopConsole, '[Radical] ENCODED', 'success');
+      printLine(elBebopConsole, '[bang] ENCODED', 'success');
       break;
     }
 
     case 'copy': {
       if (!activeBountyID) {
-        printLine(elBebopConsole, '[Radical] ERROR: no bounty id', 'alert');
+        printLine(elBebopConsole, '[bang] ERROR: no bounty id', 'alert');
         return;
       }
       navigator.clipboard.writeText(activeBountyID)
-        .then(() => printLine(elBebopConsole, '[Radical] COPIED: ' + activeBountyID, 'success'))
-        .catch(() => printLine(elBebopConsole, '[Radical] CLIPBOARD FAILED', 'alert'));
+        .then(() => printLine(elBebopConsole, '[bang] COPIED: ' + activeBountyID, 'success'))
+        .catch(() => printLine(elBebopConsole, '[bang] CLIPBOARD FAILED', 'alert'));
       break;
     }
 
     case 'deactivate':
       if (!activeMatrix) {
-        printLine(elBebopConsole, '[Radical] WARNING: no active matrix', 'warn');
+        printLine(elBebopConsole, '[bang] WARNING: no active matrix', 'warn');
         return;
       }
       if (confirm('Deactivate bounty?')) {
         hideActiveBounty();
-        printLine(elBebopConsole, '[Radical] DEACTIVATED', 'success');
+        printLine(elBebopConsole, '[bang] DEACTIVATED', 'success');
       }
       break;
 
     default:
-      printLine(elBebopConsole, '[Radical] UNKNOWN COMMAND', 'alert');
+      printLine(elBebopConsole, '[bang] UNKNOWN COMMAND', 'alert');
   }
 }
 
@@ -984,10 +1022,9 @@ document.addEventListener('click', function(e) {
 /* ── Initialization ───────────────────────────────── */
 
 updateGateDisplay();
-elBebopInput.focus();
 
 printLine(elBebopConsole, '>> TYPE "HELP" FOR COMMANDS', 'info');
-printLine(elBebopConsole, '[Radical] BIGSHOT OUTPUT SHOWN HERE WITH [Radical] PREFIX', 'radical');
+printLine(elBebopConsole, '[bang] BIGSHOT OUTPUT SHOWN HERE WITH [bang] PREFIX', 'radical');
 </script>
 </body>
 </html>
