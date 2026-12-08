@@ -21,6 +21,7 @@
   --scanline: rgba(232, 238, 245, 0.04);
   --glow: rgba(232, 238, 245, 0.25);
   --orange-glow: rgba(216, 152, 112, 0.75);
+  --cell-font: 18px;          /* set by fitMatrix(); static fallback */
 }
 
 * {
@@ -155,39 +156,37 @@ body::after {
 
 .matrix-container {
   display: flex;
-  justify-content: center;   /* horizontal centering only */
-  align-items: flex-start;   /* NOT vertical-center: prevents the top-cut-off trap */
+  justify-content: center;
+  align-items: center;       /* grid is JS-sized to fit — centering is now safe */
   width: 100%;
+  height: 100%;
   padding: 10px;
-  overflow: auto;
 }
 
 .matrix-grid {
   display: grid;
   grid-template-columns: repeat(12, 1fr);
+  grid-template-rows: repeat(12, 1fr);   /* explicit 12x12: rows driven by the known square */
   gap: 2px;
   background-color: #0a0c10;
-  padding: 12px;
+  padding: 10px;
   border: 1px solid #2a3040;
   min-width: 0;
-  width: 100%;
-  max-width: 520px;          /* fluid cells capped on wide screens: 12 cols always fit, no scrolling */
+  min-height: 0;
+  /* width & height set in px by fitMatrix() — deterministic on every engine */
 }
 
 .matrix-cell {
-  width: auto;
-  height: auto;
-  aspect-ratio: 1;           /* square cells sized by the column — width sets height */
   display: flex;
   justify-content: center;
   align-items: center;
   background-color: #12151a;
   color: var(--text-primary);
-  font-size: 18px;           /* cell value display size maintained */
+  font-size: var(--cell-font);   /* scales with the square: 10px floor … 18px cap */
   font-weight: bold;
   border: 1px solid #2a3040;
-  letter-spacing: 0;
   min-width: 0;
+  min-height: 0;
   overflow: hidden;
   transition: all 0.15s ease;
 }
@@ -210,7 +209,7 @@ body::after {
 }
 
 .matrix-empty {
-  font-size: 25px;
+  font-size: 22px;
   color: var(--text-secondary);
   font-style: italic;
   padding: 20px;
@@ -219,7 +218,6 @@ body::after {
   display: flex;
   align-items: center;
   justify-content: center;
-  aspect-ratio: auto;        /* empty-state message must not be forced square */
 }
 
 .cli-section {
@@ -228,16 +226,25 @@ body::after {
   background-color: rgba(20, 24, 32, 0.95);
 }
 
+/* flex row: glyph and input share one line on every platform — cannot wrap */
+.cli-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
 .cli-prompt {
+  flex: 0 0 auto;
   font-size: 22px;
   font-weight: bold;
-  margin-right: 10px;
   color: var(--accent-gold);
   text-shadow: 0 0 3px var(--glow);
 }
 
 .cli-input {
-  background-color: #000000; /* complete black input field */
+  flex: 1 1 auto;
+  min-width: 0;               /* flex-shrinkable — never pushes the glyph off-line */
+  background-color: #000000;  /* complete black input field */
   border: 1px solid #2a3040;
   border-radius: 3px;
   padding: 4px 8px;
@@ -245,7 +252,6 @@ body::after {
   color: var(--text-primary);
   font-family: 'Courier New', Courier, monospace;
   font-size: 22px;
-  width: calc(100% - 40px);
   caret-color: var(--accent-gold);
 }
 
@@ -367,26 +373,19 @@ body::after {
 
   /* one panel on screen at a time (DOM stays alive — full functionality) */
   .side-panel { display: none; }
-  .side-panel.active { display: flex; }
   .side-panel.active {
-    height: calc(100dvh - 76px);   /* viewport minus switch, paddings, gaps */
+    display: flex;
+    height: calc(100vh - 72px);   /* fallback for engines without dvh */
+    height: calc(100dvh - 72px);  /* viewport minus switch, paddings, gaps */
     min-height: 0;
   }
 
   .console-output { font-size: 14px; }
   .cli-prompt, .cli-input { font-size: 16px; }  /* ≥16px prevents iOS focus-zoom */
-  .cli-input { width: calc(100% - 26px); padding: 6px 8px; }
-
-  .matrix-container { padding: 4px; overflow: visible; }
-  .matrix-grid {
-    padding: 6px;
-    gap: 2px;
-    /* square: height auto-follows width via cell aspect-ratio;
-       cap width so the whole square ALSO fits the panel height
-       (covers landscape phones where width > height) */
-    max-width: min(100%, calc(100dvh - 220px));
-  }
-  /* cell font-size intentionally NOT reduced: value display size preserved */
+  .screen-display { padding: 8px; }
+  .matrix-container { padding: 4px; }
+  .matrix-grid { padding: 5px; }
+  /* matrix size itself is set by fitMatrix() — no CSS tricks, no scrolling */
 }
 </style>
 </head>
@@ -417,8 +416,10 @@ body::after {
     </div>
 
     <div class="cli-section">
-      <span class="cli-prompt">$</span>
-      <input type="text" class="cli-input" id="bebopInput" placeholder="enter command..." autocomplete="off">
+      <div class="cli-row">
+        <span class="cli-prompt">$</span>
+        <input type="text" class="cli-input" id="bebopInput" placeholder="enter command..." autocomplete="off">
+      </div>
       <div class="cli-hint">gate code • gate sequence • navigate • (re)route • expand • record • copy • clear • help</div>
     </div>
   </div>
@@ -430,17 +431,19 @@ body::after {
       <span class="panel-mode" id="bigshotStatus">NO BOUNTY</span>
     </div>
 
-    <div class="screen-display">
+    <div class="screen-display" id="bigshotScreen">
       <div class="matrix-container">
         <div class="matrix-grid" id="matrixGrid">
-          <div class="matrix-empty matrix-cell" style="grid-column: 1 / -1; width: 100%;">The music box is broken, or is it? It starts to play, and a haunting tune fills the air. I wake suddenly from my dream. There is no music box!</div>
+          <div class="matrix-empty matrix-cell" style="grid-column: 1 / -1; grid-row: 1 / -1;">The music box is broken, or is it? It starts to play, and a haunting tune fills the air. I wake suddenly from my dream. There is no music box!</div>
         </div>
       </div>
     </div>
 
     <div class="cli-section">
-      <span class="cli-prompt">!</span>
-      <input type="text" class="cli-input" id="bigshotInput" placeholder="enter bigshot command..." autocomplete="off">
+      <div class="cli-row">
+        <span class="cli-prompt">!</span>
+        <input type="text" class="cli-input" id="bigshotInput" placeholder="enter bigshot command..." autocomplete="off">
+      </div>
       <div class="cli-hint">discover • populate • decode • encode • copy • deactivate</div>
     </div>
   </div>
@@ -461,6 +464,7 @@ const elBigshotInput    = document.getElementById('bigshotInput');
 const elBebopPanel      = document.getElementById('bebopPanel');
 const elBigshotPanel    = document.getElementById('bigshotPanel');
 const elViewSwitch      = document.getElementById('viewSwitch');
+const elBigshotScreen   = document.getElementById('bigshotScreen');
 
 let activeMatrix   = null;
 let activeBountyID = null;
@@ -476,10 +480,48 @@ for (let i = 0; i < 12; i++) {
   VALID_HANDLES.push('xp' + idx, 'xr' + idx, 'yp' + idx, 'yr' + idx);
 }
 
-/* ── View Switch (mobile one-view-at-a-time) ──────── */
-/* Harmless on desktop: the panels are both visible there
-   regardless of the .active classes, and the switch itself
-   is display:none. Same markup, same script, both platforms. */
+/* ── Matrix Fit (deterministic, all platforms) ────── */
+/* Measures the Bigshot screen's real available box,
+   assigns an explicit px square to the grid — the only
+   reliable way to render the full 12x12 with zero
+   scrolling on every engine, portrait or landscape.
+   Passive: one callback per resize/orientation change. */
+
+const MATRIX_MAX = 520;   // desktop cap; phones never reach it
+const OVERHEAD   = 14;    // grid border + padding allowances
+
+function fitMatrix() {
+  const w = elBigshotScreen.clientWidth;
+  const h = elBigshotScreen.clientHeight;
+  if (w < 60 || h < 60) return;   // hidden panel (mobile toggle) — skip
+
+  const cs = getComputedStyle(elBigshotScreen);
+  const availW = w - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) - OVERHEAD;
+  const availH = h - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom) - OVERHEAD;
+  const side = Math.max(120, Math.min(availW, availH, MATRIX_MAX));
+
+  elMatrixGrid.style.width  = side + 'px';
+  elMatrixGrid.style.height = side + 'px';
+
+  // value font scales with the square: 10px floor … 18px cap (desktop = 18)
+  elMatrixGrid.style.setProperty('--cell-font',
+    Math.max(10, Math.min(18, Math.round(side / 14))) + 'px');
+}
+
+if (typeof ResizeObserver !== 'undefined') {
+  new ResizeObserver(fitMatrix).observe(elBigshotScreen);
+} else {
+  window.addEventListener('resize', fitMatrix);   // ancient-engine fallback
+}
+window.addEventListener('orientationchange', function() {
+  setTimeout(fitMatrix, 250);   // let the browser settle the new geometry
+});
+fitMatrix();
+
+/* ── View Switch (mobile one-view-at-a-time) ─────── */
+/* Harmless on desktop: both panels are visible there
+   regardless of the .active classes, and the switch
+   itself is display:none. Same markup, same script. */
 
 function setView(view) {
   const isBebop = view === 'bebop';
@@ -497,6 +539,9 @@ function setView(view) {
   // show exactly one panel (mobile); DOM stays alive either way
   elBebopPanel.classList.toggle('active', isBebop);
   elBigshotPanel.classList.toggle('active', !isBebop);
+
+  // a hidden-then-shown panel needs a re-measure on some engines
+  if (typeof ResizeObserver === 'undefined') setTimeout(fitMatrix, 50);
 }
 
 elViewSwitch.addEventListener('click', function(e) {
@@ -556,7 +601,7 @@ function getDecodedSequence(handle) {
 
 function renderMatrix() {
   if (!activeMatrix || !activeBountyID) {
-    elMatrixGrid.innerHTML = '<div class="matrix-empty matrix-cell" style="grid-column: span 12;">AWAITING BOUNTY DATA...</div>';
+    elMatrixGrid.innerHTML = '<div class="matrix-empty matrix-cell" style="grid-column: 1 / -1; grid-row: 1 / -1;">AWAITING BOUNTY DATA...</div>';
     elBigshotStatus.textContent = 'NO BOUNTY';
     return;
   }
@@ -594,6 +639,7 @@ function renderMatrix() {
   }
 
   elBigshotStatus.textContent = activeBountyID.substring(0, 6) + '..';
+  fitMatrix();   // re-assert the square after a content swap
 }
 
 function hideActiveBounty() {
@@ -1144,6 +1190,7 @@ document.addEventListener('click', function(e) {
 
 updateGateDisplay();
 setView('bebop');   // Bebop on screen at boot (both panels visible on desktop regardless)
+fitMatrix();
 
 printLine(elBebopConsole, '>> TYPE "HELP" FOR COMMANDS', 'info');
 printLine(elBebopConsole, '[bang] BIGSHOT OUTPUT SHOWN HERE WITH [bang] PREFIX', 'radical');
