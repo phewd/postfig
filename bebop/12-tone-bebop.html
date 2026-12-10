@@ -831,7 +831,7 @@ function getMatrixSnapshot() {
     for (let j = 0; j < 12; j++) {
       let value;
       if (decodeKey !== null) {
-        const dv = ((raw[i][j] - decodeKey) % 12 + 12) % 12;
+        const dv = ((raw[i][j] + decodeKey) % 12 + 12) % 12;
         value = PITCH_CLASS_NAMES[dv];
       } else {
         value = toExtChar(raw[i][j]);
