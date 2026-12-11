@@ -400,30 +400,6 @@ body::after {
     <button type="button" class="switch-option" data-view="bigshot" role="tab" aria-selected="false">BIGSHOT</button>
   </div>
 
-  <!-- BEBOP (Unified Console) -->
-  <div class="side-panel active" id="bebopPanel">
-    <div class="panel-header">
-      <span class="panel-title">BEBOP</span>
-      <span class="panel-mode">GATE SYSTEM</span>
-    </div>
-
-    <div class="screen-display">
-      <div class="console-output" id="bebopConsole">
-        <div class="console-line info">>> SYSTEM ONLINE</div>
-        <div class="console-line">BEBOP TERMINAL READY</div>
-        <div class="console-line">GATE CODE: <span class="gate-code-display empty" id="gateCodeDisplay">NONE</span></div>
-      </div>
-    </div>
-
-    <div class="cli-section">
-      <div class="cli-row">
-        <span class="cli-prompt">$</span>
-        <input type="text" class="cli-input" id="bebopInput" placeholder="enter command..." autocomplete="off">
-      </div>
-      <div class="cli-hint">gate code • gate sequence • navigate • (re)route • expand • record • copy • clear • help</div>
-    </div>
-  </div>
-
   <!-- BIGSHOT (Matrix Only) -->
   <div class="side-panel" id="bigshotPanel">
     <div class="panel-header">
@@ -445,6 +421,30 @@ body::after {
         <input type="text" class="cli-input" id="bigshotInput" placeholder="enter bigshot command..." autocomplete="off">
       </div>
       <div class="cli-hint">discover • populate • decode • encode • copy • deactivate</div>
+    </div>
+  </div>
+
+  <!-- BEBOP (Unified Console) -->
+  <div class="side-panel active" id="bebopPanel">
+    <div class="panel-header">
+      <span class="panel-title">BEBOP</span>
+      <span class="panel-mode">GATE SYSTEM</span>
+    </div>
+
+    <div class="screen-display">
+      <div class="console-output" id="bebopConsole">
+        <div class="console-line info">>> SYSTEM ONLINE</div>
+        <div class="console-line">BEBOP TERMINAL READY</div>
+        <div class="console-line">GATE CODE: <span class="gate-code-display empty" id="gateCodeDisplay">NONE</span></div>
+      </div>
+    </div>
+
+    <div class="cli-section">
+      <div class="cli-row">
+        <span class="cli-prompt">$</span>
+        <input type="text" class="cli-input" id="bebopInput" placeholder="enter command..." autocomplete="off">
+      </div>
+      <div class="cli-hint">gate code • gate sequence • navigate • (re)route • expand • record • copy • clear • help</div>
     </div>
   </div>
 
