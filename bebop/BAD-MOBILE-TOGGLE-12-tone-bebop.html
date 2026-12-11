@@ -1,0 +1,1199 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>BEBOP // BIGSHOT</title>
+<link href="ToneRowMatrix.js" rel="preload" as="script">
+<style>
+/* ═══════════════════════════════════════════════════ */
+/* BEBOP AESTHETIC PALETTE - MUTED/DARK                */
+/* ═══════════════════════════════════════════════════ */
+:root {
+  --bg-dark: #0d0f14;
+  --bg-panel: #141820;
+  --text-primary: #e8eef5;
+  --text-secondary: #9baec8;
+  --accent-gold: #e8c89a;
+  --accent-green: #7ab89e;
+  --accent-orange: #d89870;
+  --accent-red: #b06868;
+  --scanline: rgba(232, 238, 245, 0.04);
+  --glow: rgba(232, 238, 245, 0.25);
+  --orange-glow: rgba(216, 152, 112, 0.75);
+  --cell-font: 18px;          /* set by fitMatrix(); static fallback */
+}
+
+* {
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
+}
+
+body {
+  background-color: var(--bg-dark);
+  color: var(--text-primary);
+  font-family: 'Courier New', Courier, monospace;
+  min-height: 100vh;
+  height: 100vh;
+  height: 100dvh;
+  display: flex;
+  justify-content: center;
+  align-items: stretch;
+  overflow: hidden;
+}
+
+body::before {
+  content: "";
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 100vw;
+  height: 100vh;
+  background: repeating-linear-gradient(
+    0deg,
+    transparent 0px,
+    transparent 2px,
+    var(--scanline) 2px,
+    var(--scanline) 4px
+  );
+  pointer-events: none;
+  z-index: 1000;
+}
+
+body::after {
+  content: "";
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 100vw;
+  height: 100vh;
+  background: radial-gradient(
+    ellipse at center,
+    transparent 0%,
+    rgba(13, 15, 20, 0.3) 100%
+  );
+  pointer-events: none;
+  z-index: 999;
+}
+
+.main-container {
+  display: flex;
+  width: 100vw;
+  height: 100vh;
+  height: 100dvh;
+  padding: 10px;
+  gap: 10px;
+  z-index: 1;
+}
+
+.side-panel {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  background-color: var(--bg-panel);
+  border: 1px solid #2a3040;
+  border-radius: 2px;
+  overflow: hidden;
+}
+
+.panel-header {
+  padding: 12px 15px;
+  border-bottom: 1px solid #2a3040;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  background-color: rgba(20, 24, 32, 0.9);
+}
+
+.panel-title {
+  font-size: 14px;
+  letter-spacing: 3px;
+  color: var(--accent-gold);
+  font-weight: bold;
+  text-shadow: 0 0 5px var(--glow);
+}
+
+.panel-mode {
+  font-size: 11px;
+  color: var(--text-secondary);
+  letter-spacing: 1px;
+}
+
+.screen-display {
+  flex: 1;
+  min-height: 0;             /* lets the panel shrink instead of overflowing */
+  padding: 15px;
+  overflow: auto;
+  background-color: #0a0c10;
+  position: relative;
+}
+
+.screen-display::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  box-shadow: inset 0 0 20px rgba(122, 184, 158, 0.12);
+  pointer-events: none;
+}
+
+.console-output {
+  font-size: 17px;
+  line-height: 1.4;
+  color: var(--text-primary);
+  white-space: pre-wrap;
+}
+
+.console-line {
+  margin-bottom: 6px;
+}
+
+.console-line.radical    { color: var(--accent-gold); }
+.console-line.info       { color: var(--accent-green); }
+.console-line.success    { color: #a8d8b8; }
+.console-line.warn       { color: var(--accent-orange); }
+.console-line.alert      { color: var(--accent-red); font-weight: bold; }
+
+.matrix-container {
+  display: flex;
+  justify-content: center;
+  align-items: center;       /* grid is JS-sized to fit — centering is now safe */
+  width: 100%;
+  height: 100%;
+  padding: 10px;
+}
+
+.matrix-grid {
+  display: grid;
+  grid-template-columns: repeat(12, 1fr);
+  grid-template-rows: repeat(12, 1fr);   /* explicit 12x12: rows driven by the known square */
+  gap: 2px;
+  background-color: #0a0c10;
+  padding: 10px;
+  border: 1px solid #2a3040;
+  min-width: 0;
+  min-height: 0;
+  /* width & height set in px by fitMatrix() — deterministic on every engine */
+}
+
+.matrix-cell {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  background-color: #12151a;
+  color: var(--text-primary);
+  font-size: var(--cell-font);   /* scales with the square: 10px floor … 18px cap */
+  font-weight: bold;
+  border: 1px solid #2a3040;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  transition: all 0.15s ease;
+}
+
+.matrix-cell:hover {
+  background-color: #1a1f2a;
+  color: var(--accent-gold);
+  border-color: var(--accent-gold);
+  box-shadow: 0 0 8px var(--glow);
+}
+
+.matrix-cell.active-row {
+  background-color: rgba(122, 184, 158, 0.25);
+  border-color: var(--accent-green);
+}
+
+.matrix-cell.active-col {
+  background-color: rgba(232, 200, 154, 0.25);
+  border-color: var(--accent-gold);
+}
+
+.matrix-empty {
+  font-size: 22px;
+  color: var(--text-secondary);
+  font-style: italic;
+  padding: 20px;
+  text-align: center;
+  line-height: 1.5;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.cli-section {
+  padding: 12px 15px;
+  border-top: 1px solid #2a3040;
+  background-color: rgba(20, 24, 32, 0.95);
+}
+
+/* flex row: glyph and input share one line on every platform — cannot wrap */
+.cli-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.cli-prompt {
+  flex: 0 0 auto;
+  font-size: 22px;
+  font-weight: bold;
+  color: var(--accent-gold);
+  text-shadow: 0 0 3px var(--glow);
+}
+
+.cli-input {
+  flex: 1 1 auto;
+  min-width: 0;               /* flex-shrinkable — never pushes the glyph off-line */
+  background-color: #000000;  /* complete black input field */
+  border: 1px solid #2a3040;
+  border-radius: 3px;
+  padding: 4px 8px;
+  outline: none;
+  color: var(--text-primary);
+  font-family: 'Courier New', Courier, monospace;
+  font-size: 22px;
+  caret-color: var(--accent-gold);
+}
+
+.cli-input:focus {
+  border-color: var(--accent-gold);
+}
+
+.cli-hint {
+  font-size: 11px;
+  color: var(--text-secondary);
+  margin-top: 6px;
+  letter-spacing: 0.5px;
+}
+
+.gate-code-display {
+  margin-top: 10px;
+  padding: 8px 12px;
+  background-color: rgba(13, 15, 20, 0.6);
+  border-left: 3px solid var(--accent-gold);
+  font-size: 14px;
+  color: var(--accent-gold);
+}
+
+.gate-code-display.empty {
+  color: var(--text-secondary);
+  border-left-color: var(--text-secondary);
+}
+
+/* ═══════════════════════════════════════════════════ */
+/* VIEW SWITCH (mobile only)                           */
+/* Animated sliding two-way toggle; the name of the    */
+/* terminal on screen glows orange.                    */
+/* ═══════════════════════════════════════════════════ */
+.view-switch {
+  display: none;             /* desktop: absent entirely */
+  position: relative;
+  width: 100%;
+  border: 1px solid #2a3040;
+  border-radius: 5px;
+  background-color: #0a0c10;
+  overflow: hidden;
+  flex: 0 0 auto;
+}
+
+.view-switch .switch-thumb {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 50%;
+  height: 100%;
+  background: #1a1f2a;
+  border: 1px solid var(--accent-orange);
+  border-radius: 4px;
+  box-shadow: 0 0 10px rgba(216, 152, 112, 0.35);
+  transition: transform 0.28s cubic-bezier(0.4, 0.0, 0.2, 1);
+  will-change: transform;    /* GPU-composited slide: cheap on mobile */
+}
+
+.view-switch.bigshot .switch-thumb {
+  transform: translateX(100%);
+}
+
+.view-switch .switch-option {
+  position: relative;
+  flex: 1 1 50%;
+  z-index: 1;                /* labels ride above the thumb */
+  background: transparent;
+  border: none;
+  cursor: pointer;
+  padding: 11px 0;
+  font-family: 'Courier New', Courier, monospace;
+  font-size: 13px;
+  font-weight: bold;
+  letter-spacing: 3px;
+  color: var(--text-secondary);
+  transition: color 0.28s ease, text-shadow 0.28s ease;
+  -webkit-tap-highlight-color: transparent;  /* no gray flash on touch */
+}
+
+.view-switch .switch-option.active {
+  color: var(--accent-orange);
+  text-shadow: 0 0 9px var(--orange-glow), 0 0 18px rgba(216, 152, 112, 0.4);
+}
+
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: #0a0c10;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #2a3040;
+  border-radius: 3px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #3a4050;
+}
+
+/* ═══════════════════════════════════════════════════ */
+/* MOBILE — ONE VIEW AT A TIME (toggle)                */
+/* ═══════════════════════════════════════════════════ */
+@media (max-width: 760px) {
+  body { overflow: auto; }
+  .main-container {
+    flex-direction: column;
+    height: auto;
+    min-height: 100vh;
+    min-height: 100dvh;
+    padding: 6px;
+    gap: 6px;
+  }
+
+  /* the switch: first element, always visible */
+  .view-switch { display: flex; }
+
+  /* one panel on screen at a time (DOM stays alive — full functionality) */
+  .side-panel { display: none; }
+  .side-panel.active {
+    display: flex;
+    height: calc(100vh - 72px);   /* fallback for engines without dvh */
+    height: calc(100dvh - 72px);  /* viewport minus switch, paddings, gaps */
+    min-height: 0;
+  }
+
+  .console-output { font-size: 14px; }
+  .cli-prompt, .cli-input { font-size: 16px; }  /* ≥16px prevents iOS focus-zoom */
+  .screen-display { padding: 8px; }
+  .matrix-container { padding: 4px; }
+  .matrix-grid { padding: 5px; }
+  /* matrix size itself is set by fitMatrix() — no CSS tricks, no scrolling */
+}
+</style>
+</head>
+<body>
+
+<div class="main-container">
+
+  <!-- MOBILE VIEW SWITCH (hidden on desktop) -->
+  <div class="view-switch" id="viewSwitch" role="tablist" aria-label="Terminal view">
+    <span class="switch-thumb" aria-hidden="true"></span>
+    <button type="button" class="switch-option active" data-view="bigshot" role="tab" aria-selected="true">[Bigshot]</button>
+    <button type="button" class="switch-option" data-view="bebop" role="tab" aria-selected="false">[Bebop]</button>
+  </div>
+
+  <!-- BIGSHOT (Matrix Only) -->
+  <div class="side-panel" id="bigshotPanel">
+    <div class="panel-header">
+      <span class="panel-title">BIGSHOT</span>
+      <span class="panel-mode" id="bigshotStatus">NO BOUNTY</span>
+    </div>
+
+    <div class="screen-display" id="bigshotScreen">
+      <div class="matrix-container">
+        <div class="matrix-grid" id="matrixGrid">
+          <div class="matrix-empty matrix-cell" style="grid-column: 1 / -1; grid-row: 1 / -1;">The music box is broken, or is it? It starts to play, and a haunting tune fills the air. I wake suddenly from my dream. There is no music box!</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="cli-section">
+      <div class="cli-row">
+        <span class="cli-prompt">!</span>
+        <input type="text" class="cli-input" id="bigshotInput" placeholder="enter bigshot command..." autocomplete="off">
+      </div>
+      <div class="cli-hint">discover • populate • decode • encode • copy • deactivate</div>
+    </div>
+  </div>
+
+  <!-- BEBOP (Unified Console) -->
+  <div class="side-panel active" id="bebopPanel">
+    <div class="panel-header">
+      <span class="panel-title">BEBOP</span>
+      <span class="panel-mode">GATE SYSTEM</span>
+    </div>
+
+    <div class="screen-display">
+      <div class="console-output" id="bebopConsole">
+        <div class="console-line info">>> SYSTEM ONLINE</div>
+        <div class="console-line">BEBOP TERMINAL READY</div>
+        <div class="console-line">GATE CODE: <span class="gate-code-display empty" id="gateCodeDisplay">NONE</span></div>
+      </div>
+    </div>
+
+    <div class="cli-section">
+      <div class="cli-row">
+        <span class="cli-prompt">$</span>
+        <input type="text" class="cli-input" id="bebopInput" placeholder="enter command..." autocomplete="off">
+      </div>
+      <div class="cli-hint">gate code • gate sequence • navigate • (re)route • expand • record • copy • clear • help</div>
+    </div>
+  </div>
+
+</div>
+
+<script src="ToneRowMatrix.js"></script>
+
+<script>
+'use strict';
+
+const elBebopConsole    = document.getElementById('bebopConsole');
+const elBebopInput      = document.getElementById('bebopInput');
+const elGateCodeDisplay = document.getElementById('gateCodeDisplay');
+const elMatrixGrid      = document.getElementById('matrixGrid');
+const elBigshotStatus   = document.getElementById('bigshotStatus');
+const elBigshotInput    = document.getElementById('bigshotInput');
+const elBebopPanel      = document.getElementById('bebopPanel');
+const elBigshotPanel    = document.getElementById('bigshotPanel');
+const elViewSwitch      = document.getElementById('viewSwitch');
+const elBigshotScreen   = document.getElementById('bigshotScreen');
+
+let activeMatrix   = null;
+let activeBountyID = null;
+let decodeKey      = null;
+let gateCode       = [];
+let decodeKeyName  = null;
+
+const PITCH_CLASS_NAMES = ['A','A#','B','C','C#','D','D#','E','F','F#','G','G#'];
+const VALID_HANDLES = [];
+
+for (let i = 0; i < 12; i++) {
+  const idx = String(i).padStart(2, '0');
+  VALID_HANDLES.push('xp' + idx, 'xr' + idx, 'yp' + idx, 'yr' + idx);
+}
+
+/* ── Matrix Fit (deterministic, all platforms) ────── */
+/* Measures the Bigshot screen's real available box,
+   assigns an explicit px square to the grid — the only
+   reliable way to render the full 12x12 with zero
+   scrolling on every engine, portrait or landscape.
+   Passive: one callback per resize/orientation change. */
+
+const MATRIX_MAX = 520;   // desktop cap; phones never reach it
+const OVERHEAD   = 14;    // grid border + padding allowances
+
+function fitMatrix() {
+  const w = elBigshotScreen.clientWidth;
+  const h = elBigshotScreen.clientHeight;
+  if (w < 60 || h < 60) return;   // hidden panel (mobile toggle) — skip
+
+  const cs = getComputedStyle(elBigshotScreen);
+  const availW = w - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) - OVERHEAD;
+  const availH = h - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom) - OVERHEAD;
+  const side = Math.max(120, Math.min(availW, availH, MATRIX_MAX));
+
+  elMatrixGrid.style.width  = side + 'px';
+  elMatrixGrid.style.height = side + 'px';
+
+  // value font scales with the square: 10px floor … 18px cap (desktop = 18)
+  elMatrixGrid.style.setProperty('--cell-font',
+    Math.max(10, Math.min(18, Math.round(side / 14))) + 'px');
+}
+
+if (typeof ResizeObserver !== 'undefined') {
+  new ResizeObserver(fitMatrix).observe(elBigshotScreen);
+} else {
+  window.addEventListener('resize', fitMatrix);   // ancient-engine fallback
+}
+window.addEventListener('orientationchange', function() {
+  setTimeout(fitMatrix, 250);   // let the browser settle the new geometry
+});
+fitMatrix();
+
+/* ── View Switch (mobile one-view-at-a-time) ─────── */
+/* Harmless on desktop: both panels are visible there
+   regardless of the .active classes, and the switch
+   itself is display:none. Same markup, same script. */
+
+function setView(view) {
+  const isBebop = view === 'bebop';
+
+  // slide the thumb
+  elViewSwitch.classList.toggle('bigshot', !isBebop);
+
+  // glow the name of the terminal on screen
+  elViewSwitch.querySelectorAll('.switch-option').forEach(function(btn) {
+    const isActive = btn.dataset.view === view;
+    btn.classList.toggle('active', isActive);
+    btn.setAttribute('aria-selected', isActive ? 'true' : 'false');
+  });
+
+  // show exactly one panel (mobile); DOM stays alive either way
+  elBebopPanel.classList.toggle('active', isBebop);
+  elBigshotPanel.classList.toggle('active', !isBebop);
+
+  // a hidden-then-shown panel needs a re-measure on some engines
+  if (typeof ResizeObserver === 'undefined') setTimeout(fitMatrix, 50);
+}
+
+elViewSwitch.addEventListener('click', function(e) {
+  const btn = e.target.closest('.switch-option');
+  if (btn) {
+    setView(btn.dataset.view);
+    // focus the terminal that just came on screen
+    (btn.dataset.view === 'bebop' ? elBebopInput : elBigshotInput).focus({ preventScroll: true });
+  }
+});
+
+/* ── Utilities ────────────────────────────────────── */
+
+function toExtChar(n) {
+  n = ((n % 12) + 12) % 12;
+  return n < 10 ? String(n) : (n === 10 ? 't' : 'e');
+}
+
+function pitchNameToIndex(name) {
+  const u = name.toUpperCase();
+  const idx = PITCH_CLASS_NAMES.indexOf(u);
+  if (idx !== -1) return idx;
+  const alt = { 'BB':'A#', 'DB':'C#', 'EB':'D#', 'GB':'F#', 'AB':'G#' };
+  if (alt[u]) return PITCH_CLASS_NAMES.indexOf(alt[u]);
+  return null;
+}
+
+function isValidHandle(str) {
+  return /^([xy])([pr])(\d{2})$/.test(str);
+}
+
+function printLine(element, text, type = '') {
+  const line = document.createElement('div');
+  line.className = 'console-line' + (type ? ' ' + type : '');
+  line.textContent = text;
+  element.appendChild(line);
+  // Force autoscroll on parent scroll container
+  const scroller = element.closest('.screen-display');
+  if (scroller) {
+    scroller.scrollTop = scroller.scrollHeight;
+  }
+}
+
+function getDecodedSequence(handle) {
+  if (!activeMatrix) return null;
+  const numeric = activeMatrix.readHandleNumeric(handle);
+  if (decodeKey !== null) {
+    return numeric.map(function(n) {
+      const dv = ((n + decodeKey) % 12 + 12) % 12;
+      return PITCH_CLASS_NAMES[dv];
+    }).join(' ');
+  }
+  return numeric.map(toExtChar).join('');
+}
+
+/* ── Matrix Render ────────────────────────────────── */
+
+function renderMatrix() {
+  if (!activeMatrix || !activeBountyID) {
+    elMatrixGrid.innerHTML = '<div class="matrix-empty matrix-cell" style="grid-column: 1 / -1; grid-row: 1 / -1;">AWAITING BOUNTY DATA...</div>';
+    elBigshotStatus.textContent = 'NO BOUNTY';
+    return;
+  }
+
+  const raw = activeMatrix.getRawMatrix();
+  elMatrixGrid.innerHTML = '';
+
+  for (let i = 0; i < 12; i++) {
+    for (let j = 0; j < 12; j++) {
+      const cell = document.createElement('div');
+      cell.className = 'matrix-cell';
+
+      let value;
+      if (decodeKey !== null) {
+        const dv = ((raw[i][j] + decodeKey) % 12 + 12) % 12;
+        value = PITCH_CLASS_NAMES[dv];
+      } else {
+        value = toExtChar(raw[i][j]);
+      }
+
+      cell.textContent = value;
+
+      const paddedI = String(i).padStart(2, '0');
+      const paddedJ = String(j).padStart(2, '0');
+      const isRow = gateCode.indexOf('xp' + paddedI) !== -1 ||
+                    gateCode.indexOf('xr' + paddedI) !== -1;
+      const isCol = gateCode.indexOf('yp' + paddedJ) !== -1 ||
+                    gateCode.indexOf('yr' + paddedJ) !== -1;
+
+      if (isRow) cell.classList.add('active-row');
+      if (isCol) cell.classList.add('active-col');
+
+      elMatrixGrid.appendChild(cell);
+    }
+  }
+
+  elBigshotStatus.textContent = activeBountyID.substring(0, 6) + '..';
+  fitMatrix();   // re-assert the square after a content swap
+}
+
+function hideActiveBounty() {
+  activeMatrix   = null;
+  activeBountyID = null;
+  decodeKey      = null;
+  decodeKeyName  = null;
+  renderMatrix();
+}
+
+/* ── Gate Code Management ─────────────────────────── */
+
+function updateGateDisplay() {
+  if (gateCode.length === 0) {
+    elGateCodeDisplay.textContent = 'NONE';
+    elGateCodeDisplay.classList.add('empty');
+  } else {
+    elGateCodeDisplay.textContent = gateCode.join(' ');
+    elGateCodeDisplay.classList.remove('empty');
+  }
+}
+
+function clearGateCode() {
+  gateCode = [];
+  updateGateDisplay();
+  renderMatrix();
+}
+
+function generateRandomGateCode(length) {
+  const len = Math.max(1, Math.min(48, length || 8));
+  const result = [];
+  for (let i = 0; i < len; i++) {
+    const randIdx = Math.floor(Math.random() * VALID_HANDLES.length);
+    result.push(VALID_HANDLES[randIdx]);
+  }
+  return result;
+}
+
+/* ── Gate Sequence (Navigation) ───────────────────── */
+
+function printGateSequence() {
+  if (gateCode.length === 0) {
+    printLine(elBebopConsole, '> NO GATE CODE SET', 'warn');
+    return;
+  }
+  if (!activeMatrix) {
+    printLine(elBebopConsole, '> NO ACTIVE MATRIX TO READ', 'warn');
+    return;
+  }
+
+  printLine(elBebopConsole, 'NAVIGATION', 'info');
+  for (let i = 0; i < gateCode.length; i++) {
+    const num = String(i).padStart(3, '0');
+    const handle = gateCode[i];
+    let seq;
+    try {
+      seq = getDecodedSequence(handle);
+    } catch (e) {
+      seq = 'ERROR';
+    }
+    printLine(elBebopConsole, num + ' ' + handle + ' ' + seq, 'success');
+  }
+}
+
+/* ── Reroute Command ──────────────────────────────── */
+
+function processReroute(parts) {
+  // parts[0] = 'reroute', parts[1] = option, parts[2..] = values
+  const option = parts[1] || '';
+  const val1 = parts[2] || '';
+  const val2 = parts[3] || '';
+
+  switch (option) {
+
+    // reroute y [list number] — remove handle at position
+    case 'y': {
+      if (gateCode.length === 0) {
+          printLine(elBebopConsole, '> NO GATE CODE TO MODIFY', 'warn');
+          return;
+      }
+
+    // If no argument provided, remove the last handle
+      if (!val1) {
+          const removed = gateCode.pop();
+          updateGateDisplay();
+          renderMatrix();
+          printLine(elBebopConsole, '> REROUTE Y: REMOVED LAST HANDLE ' + removed, 'success');
+          return;
+      }
+
+      // Otherwise, remove at specified position
+      const pos = parseInt(val1, 10);
+      if (isNaN(pos) || pos < 0 || pos >= gateCode.length) {
+          printLine(elBebopConsole, '> INVALID POSITION: ' + val1, 'alert');
+          return;
+      }
+      const removedAtPos = gateCode.splice(pos, 1)[0];
+      updateGateDisplay();
+      renderMatrix();
+      printLine(elBebopConsole, '> REROUTE Y: REMOVED ' + removedAtPos + ' AT ' + pos, 'success');
+      break;
+    }
+
+    // reroute x [handle] [list number] — exchange handle at position
+    case 'x': {
+      const handle = val1;
+      const pos = parseInt(val2, 10);
+      if (!isValidHandle(handle)) {
+        printLine(elBebopConsole, '> INVALID HANDLE: ' + handle, 'alert');
+        return;
+      }
+      if (isNaN(pos) || pos < 0 || pos >= gateCode.length) {
+        printLine(elBebopConsole, '> INVALID POSITION: ' + val2, 'alert');
+        return;
+      }
+      const old = gateCode[pos];
+      gateCode[pos] = handle;
+      updateGateDisplay();
+      renderMatrix();
+      printLine(elBebopConsole, '> REROUTE X: SWAPPED ' + old + ' WITH ' + handle + ' AT ' + pos, 'success');
+      break;
+    }
+
+    // reroute e [list number] — remove all at and following position
+    case 'e': {
+      const pos = parseInt(val1, 10);
+      if (isNaN(pos) || pos < 0 || pos >= gateCode.length) {
+        printLine(elBebopConsole, '> INVALID POSITION: ' + val1, 'alert');
+        return;
+      }
+      const removed = gateCode.splice(pos);
+      updateGateDisplay();
+      renderMatrix();
+      printLine(elBebopConsole, '> REROUTE E: TRUNCATED FROM ' + pos + ' (' + removed.length + ' REMOVED)', 'success');
+      break;
+    }
+
+    // reroute s [handle] [list number] — insert handle at position, shift rest
+    case 's': {
+      const handle = val1;
+      const pos = parseInt(val2, 10);
+      if (!isValidHandle(handle)) {
+        printLine(elBebopConsole, '> INVALID HANDLE: ' + handle, 'alert');
+        return;
+      }
+      const insertPos = isNaN(pos) ? gateCode.length : Math.max(0, Math.min(gateCode.length, pos));
+      gateCode.splice(insertPos, 0, handle);
+      updateGateDisplay();
+      renderMatrix();
+      printLine(elBebopConsole, '> REROUTE S: INSERTED ' + handle + ' AT ' + insertPos, 'success');
+      break;
+    }
+
+    default:
+      printLine(elBebopConsole, '> REROUTE OPTIONS: y [pos] | x [handle] [pos] | e [pos] | s [handle] [pos]', 'warn');
+  }
+}
+
+/* ── Save / Expand ────────────────────────────────── */
+
+function expandGateCode() {
+  if (gateCode.length === 0) {
+    printLine(elBebopConsole, '> NO GATE CODE SET', 'warn');
+    return;
+  }
+  if (!activeMatrix) {
+    printLine(elBebopConsole, '> NO ACTIVE MATRIX TO EXPAND', 'warn');
+    return;
+  }
+  printLine(elBebopConsole, '>> GATE EXPANSION:', 'info');
+  for (const handle of gateCode) {
+    try {
+      const seq = getDecodedSequence(handle);
+      printLine(elBebopConsole, '  ' + handle + ': ' + seq, 'success');
+    } catch (e) {
+      printLine(elBebopConsole, '  ' + handle + ': ERROR', 'alert');
+    }
+  }
+}
+
+function getMatrixSnapshot() {
+  if (!activeMatrix) return 'NO ACTIVE MATRIX';
+
+  const raw = activeMatrix.getRawMatrix();
+  let snapshot = '';
+
+  for (let i = 0; i < 12; i++) {
+    const rowData = [];
+    for (let j = 0; j < 12; j++) {
+      let value;
+      if (decodeKey !== null) {
+        const dv = ((raw[i][j] + decodeKey) % 12 + 12) % 12;
+        value = PITCH_CLASS_NAMES[dv];
+      } else {
+        value = toExtChar(raw[i][j]);
+      }
+      rowData.push(value.padEnd(2));
+    }
+    snapshot += rowData.join(' ') + '\n';
+  }
+
+  return snapshot.trim();
+}
+
+function recordGateRecord() {
+  const d = new Date();
+  const timestamp = String(d.getFullYear()).slice(-2) +
+    String(d.getMonth() + 1).padStart(2, '0') +
+    String(d.getDate()).padStart(2, '0') +
+    String(d.getHours()).padStart(2, '0') +
+    String(d.getMinutes()).padStart(2, '0');
+
+  let output = 'Episode Record [' + timestamp + ']\n';
+  output += '========================================\n\n';
+
+  output += 'Bounty: ' + (activeBountyID || 'NONE') + '\n';
+  if (decodeKeyName) output += 'Key: ' + decodeKeyName + '\n';
+  output += '\n';
+
+  // Matrix snapshot
+  output += 'MATRIX SNAPSHOT:\n';
+  output += getMatrixSnapshot() + '\n\n';
+
+  // Gate code (raw handles)
+  output += 'GATE CODE:\n';
+  if (gateCode.length === 0) {
+    output += 'NONE\n';
+  } else {
+    output += gateCode.join(' ') + '\n\n';
+
+    // Gate sequence (decoded values)
+    output += 'GATE SEQUENCE:\n';
+    for (let i = 0; i < gateCode.length; i++) {
+      const num = String(i).padStart(3, '0');
+      const handle = gateCode[i];
+      let seq;
+      try {
+        seq = getDecodedSequence(handle);
+      } catch (e) {
+        seq = 'ERROR';
+      }
+      output += num + ' ' + handle + ' ' + seq + '\n';
+    }
+  }
+
+  printLine(elBebopConsole, '>> RECORD GENERATED:', 'info');
+  printLine(elBebopConsole, output.replace(/\n/g, '\n'), 'success');
+
+  navigator.clipboard.writeText(output)
+    .then(() => printLine(elBebopConsole, '> COPIED TO CLIPBOARD', 'info'))
+    .catch(() => printLine(elBebopConsole, '> CLIPBOARD FAILED', 'alert'));
+}
+
+/* ── Route Command ──────────────────────────────── */
+
+function processRoute(parts) {
+  // parts[0] = 'route', parts[1...] = handles to add
+  if (parts.length < 2) {
+    printLine(elBebopConsole, '> ROUTE REQUIRES AT LEAST ONE HANDLE', 'warn');
+    return;
+  }
+
+  const newHandles = parts.slice(1);
+  const invalid = [];
+  const valid = [];
+
+  for (const handle of newHandles) {
+    if (!isValidHandle(handle)) {
+      invalid.push(handle);
+    } else {
+      valid.push(handle);
+    }
+  }
+
+  if (invalid.length > 0) {
+    printLine(elBebopConsole, '> INVALID HANDLES: ' + invalid.join(' '), 'alert');
+  }
+
+  if (valid.length === 0) {
+    printLine(elBebopConsole, '> NO VALID HANDLES TO ADD', 'alert');
+    return;
+  }
+
+  // Initialize or append to gate code
+  if (gateCode.length === 0) {
+    gateCode = [...valid];
+    printLine(elBebopConsole, '> ROUTE: INITIALIZED WITH ' + valid.length + ' HANDLE(S)', 'success');
+  } else {
+    const startIdx = gateCode.length;
+    gateCode.push(...valid);
+    printLine(elBebopConsole, '> ROUTE: APPENDED ' + valid.length + ' HANDLE(S) (STARTS AT ' + startIdx + ')', 'success');
+  }
+
+  updateGateDisplay();
+  renderMatrix();
+  printLine(elBebopConsole, '  ' + valid.join(' '), 'info');
+}
+
+/* ── Bebop Command Processor ───────────────────────── */
+
+function processBebopCommand(raw) {
+  const parts = raw.trim().split(/\s+/);
+  const cmd = parts[0] ? parts[0].toLowerCase() : '';
+  const opt = parts[1] ? parts[1].toLowerCase() : '';
+  const arg = parts.slice(1).join(' ');
+  const argFromOpt = parts.slice(2).join(' ');
+
+  printLine(elBebopConsole, '$ ' + raw, 'info');
+
+  switch (cmd) {
+    case '':
+      return;
+
+    case 'help':
+      printLine(elBebopConsole, 'BEBOP GATE COMMANDS:', 'info');
+      printLine(elBebopConsole, '  gate code           show gate code array', 'info');
+      printLine(elBebopConsole, '  gate sequence       numbered Navigation list w/ values', 'info');
+      printLine(elBebopConsole, '  navigate [n]        generate random gate code (n=1-48)', 'info');
+      printLine(elBebopConsole, '  route [handles...]  add one or more handles to gate code', 'info');
+      printLine(elBebopConsole, '  reroute s [h] [pos] insert handle at position', 'info');
+      printLine(elBebopConsole, '  reroute e [pos]     truncate at and after position', 'info');
+      printLine(elBebopConsole, '  reroute x [h] [pos] swap handle at position', 'info');
+      printLine(elBebopConsole, '  reroute y [pos]     remove handle at position', 'info');
+      printLine(elBebopConsole, '  reroute y           remove handle at last position', 'info');
+      printLine(elBebopConsole, '  expand              expand all gates to values', 'info');
+      printLine(elBebopConsole, '  record              episode record + clipboard', 'info');
+      printLine(elBebopConsole, '  copy                copy gate code to clipboard', 'info');
+      printLine(elBebopConsole, '  clear               clear console + gate code', 'info');
+      break;
+
+    case 'gate':
+      if (opt === 'code' || opt === '') {
+        if (gateCode.length === 0) {
+          printLine(elBebopConsole, '> GATE CODE: NONE', 'warn');
+        } else {
+          printLine(elBebopConsole, '> GATE CODE (' + gateCode.length + '):', 'info');
+          printLine(elBebopConsole, '  ' + gateCode.join(' '), 'success');
+        }
+      } else if (opt === 'sequence') {
+        printGateSequence();
+      } else {
+        printLine(elBebopConsole, '> GATE OPTIONS: code | sequence', 'warn');
+      }
+      break;
+
+    case 'navigate': {
+      const len = parseInt(parts[1], 10) || 8;
+      gateCode = generateRandomGateCode(len);
+      updateGateDisplay();
+      renderMatrix();
+      printLine(elBebopConsole, '>> NAVIGATE: GENERATED ' + gateCode.length + ' HANDLE(S)', 'radical');
+      printLine(elBebopConsole, '  ' + gateCode.join(' '), 'radical');
+      break;
+    }
+
+    case 'reroute':
+      processReroute(parts);
+      break;
+
+    case 'expand':
+      expandGateCode();
+      break;
+
+    case 'record':
+      recordGateRecord();
+      break;
+
+    case 'copy':
+      if (gateCode.length === 0) {
+        printLine(elBebopConsole, '> NOTHING TO COPY', 'warn');
+        return;
+      }
+      navigator.clipboard.writeText(gateCode.join(' '))
+        .then(() => printLine(elBebopConsole, '> GATE CODE COPIED', 'success'))
+        .catch(() => printLine(elBebopConsole, '> CLIPBOARD FAILED', 'alert'));
+      break;
+
+    case 'clear':
+      gateCode = [];
+      updateGateDisplay();
+      renderMatrix();
+      elBebopConsole.innerHTML = '';
+      printLine(elBebopConsole, '>> CONSOLE & GATE CLEARED', 'info');
+      break;
+
+    case 'route':
+      processRoute(parts);
+      break;
+
+    default:
+      printLine(elBebopConsole, '> UNKNOWN COMMAND', 'alert');
+  }
+}
+
+/* ── BigShot Command Processor ────────────────────── */
+
+function processBigshotCommand(raw) {
+  const parts = raw.trim().split(/\s+/);
+  const cmd = parts[0] ? parts[0].toLowerCase() : '';
+  const arg = parts.slice(1).join(' ');
+
+  printLine(elBebopConsole, '[bang] ! ' + raw, 'radical');
+
+  switch (cmd) {
+    case '':
+      return;
+
+    case 'help':
+      printLine(elBebopConsole, '[bang] BIGSHOT COMMANDS:', 'radical');
+      printLine(elBebopConsole, '[bang]   discover       random matrix', 'radical');
+      printLine(elBebopConsole, '[bang]   populate [id]  custom bounty id', 'radical');
+      printLine(elBebopConsole, '[bang]   decode [key]   transliterate (A,A#,B...)', 'radical');
+      printLine(elBebopConsole, '[bang]   encode         numerical format', 'radical');
+      printLine(elBebopConsole, '[bang]   copy           copy bounty id', 'radical');
+      printLine(elBebopConsole, '[bang]   deactivate     clear matrix', 'radical');
+      break;
+
+    case 'discover': {
+      if (typeof ToneRowMatrix === 'undefined') {
+        printLine(elBebopConsole, '[bang] ERROR: ToneRowMatrix.js not loaded', 'alert');
+        return;
+      }
+      const m = new ToneRowMatrix();
+      const id = m.getPrimeRow().map(toExtChar).join('');
+      activeMatrix = m;
+      activeBountyID = id;
+      decodeKey = null;
+      decodeKeyName = null;
+      renderMatrix();
+      printLine(elBebopConsole, '[bang] DISCOVERED: ' + id, 'success');
+      break;
+    }
+
+    case 'populate': {
+      if (typeof ToneRowMatrix === 'undefined') {
+        printLine(elBebopConsole, '[bang] ERROR: ToneRowMatrix.js not loaded', 'alert');
+        return;
+      }
+      if (!arg) {
+        printLine(elBebopConsole, '[bang] USAGE: populate [bountyId]', 'warn');
+        return;
+      }
+      try {
+        const m = new ToneRowMatrix(arg);
+        activeMatrix = m;
+        activeBountyID = arg;
+        decodeKey = null;
+        decodeKeyName = null;
+        renderMatrix();
+        printLine(elBebopConsole, '[bang] LOADED: ' + arg, 'success');
+      } catch (e) {
+        printLine(elBebopConsole, '[bang] ERROR: ' + e.message, 'alert');
+      }
+      break;
+    }
+
+    case 'decode': {
+      if (!activeMatrix) {
+        printLine(elBebopConsole, '[bang] ERROR: no active matrix', 'alert');
+        return;
+      }
+      if (!arg) {
+        printLine(elBebopConsole, decodeKey !== null ? '[bang] CURRENT: ' + decodeKeyName : '[bang] NOT DECODING', 'info');
+        return;
+      }
+      const idx = pitchNameToIndex(arg);
+      if (idx === null) {
+        printLine(elBebopConsole, '[bang] INVALID KEY: ' + arg, 'alert');
+        return;
+      }
+      decodeKey = idx;
+      decodeKeyName = PITCH_CLASS_NAMES[idx];
+      renderMatrix();
+      printLine(elBebopConsole, '[bang] DECODED WITH: ' + decodeKeyName, 'success');
+      break;
+    }
+
+    case 'encode': {
+      if (!activeMatrix) {
+        printLine(elBebopConsole, '[bang] ERROR: no active matrix', 'alert');
+        return;
+      }
+      if (decodeKey === null) {
+        printLine(elBebopConsole, '[bang] ALREADY ENCODED', 'info');
+        return;
+      }
+      decodeKey = null;
+      decodeKeyName = null;
+      renderMatrix();
+      printLine(elBebopConsole, '[bang] ENCODED', 'success');
+      break;
+    }
+
+    case 'copy': {
+      if (!activeBountyID) {
+        printLine(elBebopConsole, '[bang] ERROR: no bounty id', 'alert');
+        return;
+      }
+      navigator.clipboard.writeText(activeBountyID)
+        .then(() => printLine(elBebopConsole, '[bang] COPIED: ' + activeBountyID, 'success'))
+        .catch(() => printLine(elBebopConsole, '[bang] CLIPBOARD FAILED', 'alert'));
+      break;
+    }
+
+    case 'deactivate':
+      if (!activeMatrix) {
+        printLine(elBebopConsole, '[bang] WARNING: no active matrix', 'warn');
+        return;
+      }
+      if (confirm('Deactivate bounty?')) {
+        hideActiveBounty();
+        printLine(elBebopConsole, '[bang] DEACTIVATED', 'success');
+      }
+      break;
+
+    default:
+      printLine(elBebopConsole, '[bang] UNKNOWN COMMAND', 'alert');
+  }
+}
+
+/* ── Event Handlers ───────────────────────────────── */
+
+elBebopInput.addEventListener('keydown', function(e) {
+  if (e.key !== 'Enter') return;
+  const val = this.value.trim();
+  this.value = '';
+  if (val) processBebopCommand(val);
+});
+
+elBigshotInput.addEventListener('keydown', function(e) {
+  if (e.key !== 'Enter') return;
+  const val = this.value.trim();
+  this.value = '';
+  if (val) processBigshotCommand(val);
+});
+
+document.addEventListener('click', function(e) {
+  // ignore clicks on the switch itself
+  if (e.target.closest('#viewSwitch')) return;
+  if (e.target.closest('#bebopPanel')) {
+    elBebopInput.focus();
+  } else if (e.target.closest('#bigshotPanel')) {
+    elBigshotInput.focus();
+  }
+});
+
+/* ── Initialization ───────────────────────────────── */
+
+updateGateDisplay();
+setView('bebop');   // Bebop on screen at boot (both panels visible on desktop regardless)
+fitMatrix();
+
+printLine(elBebopConsole, '>> TYPE "HELP" FOR COMMANDS', 'info');
+printLine(elBebopConsole, '[bang] = BIGSHOT!', 'radical');
+</script>
+</body>
+</html>

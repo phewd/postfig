@@ -284,6 +284,11 @@ body::after {
 /* VIEW SWITCH (mobile only)                           */
 /* Animated sliding two-way toggle; the name of the    */
 /* terminal on screen glows orange.                    */
+/*                                                     */
+/* PATCH 1: thumb now follows the ACTIVE option.       */
+/* Buttons render [Bigshot](left) [Bebop](right);      */
+/* the thumb starts over Bigshot and slides right      */
+/* only when the .bebop class is present.              */
 /* ═══════════════════════════════════════════════════ */
 .view-switch {
   display: none;             /* desktop: absent entirely */
@@ -310,7 +315,9 @@ body::after {
   will-change: transform;    /* GPU-composited slide: cheap on mobile */
 }
 
-.view-switch.bigshot .switch-thumb {
+/* PATCH 1 (cont.): renamed class .bigshot → .bebop so the
+   thumb position always matches the glowing label. */
+.view-switch.bebop .switch-thumb {
   transform: translateX(100%);
 }
 
@@ -356,14 +363,17 @@ body::after {
 
 /* ═══════════════════════════════════════════════════ */
 /* MOBILE — ONE VIEW AT A TIME (toggle)                */
+/*                                                     */
+/* PATCH 2: Bigshot is the default boot view; the      */
+/* active panel now fills remaining space via flex    */
+/* instead of a fragile calc(… - 72px) magic number.   */
 /* ═══════════════════════════════════════════════════ */
 @media (max-width: 760px) {
   body { overflow: auto; }
   .main-container {
     flex-direction: column;
-    height: auto;
-    min-height: 100vh;
-    min-height: 100dvh;
+    height: 100vh;           /* pinned viewport height so flex:1 works below */
+    height: 100dvh;
     padding: 6px;
     gap: 6px;
   }
@@ -375,8 +385,7 @@ body::after {
   .side-panel { display: none; }
   .side-panel.active {
     display: flex;
-    height: calc(100vh - 72px);   /* fallback for engines without dvh */
-    height: calc(100dvh - 72px);  /* viewport minus switch, paddings, gaps */
+    flex: 1 1 auto;          /* PATCH 2: fill space under the switch — no magic px */
     min-height: 0;
   }
 
@@ -394,6 +403,7 @@ body::after {
 <div class="main-container">
 
   <!-- MOBILE VIEW SWITCH (hidden on desktop) -->
+  <!-- PATCH 2 (cont.): markup agrees with JS — Bigshot is the active option -->
   <div class="view-switch" id="viewSwitch" role="tablist" aria-label="Terminal view">
     <span class="switch-thumb" aria-hidden="true"></span>
     <button type="button" class="switch-option active" data-view="bigshot" role="tab" aria-selected="true">[Bigshot]</button>
@@ -401,7 +411,8 @@ body::after {
   </div>
 
   <!-- BIGSHOT (Matrix Only) -->
-  <div class="side-panel" id="bigshotPanel">
+  <!-- PATCH 2 (cont.): Bigshot panel carries the boot-time .active class -->
+  <div class="side-panel active" id="bigshotPanel">
     <div class="panel-header">
       <span class="panel-title">BIGSHOT</span>
       <span class="panel-mode" id="bigshotStatus">NO BOUNTY</span>
@@ -425,7 +436,8 @@ body::after {
   </div>
 
   <!-- BEBOP (Unified Console) -->
-  <div class="side-panel active" id="bebopPanel">
+  <!-- PATCH 2 (cont.): Bebop panel no longer .active at boot (visible via JS when toggled) -->
+  <div class="side-panel" id="bebopPanel">
     <div class="panel-header">
       <span class="panel-title">BEBOP</span>
       <span class="panel-mode">GATE SYSTEM</span>
@@ -433,7 +445,7 @@ body::after {
 
     <div class="screen-display">
       <div class="console-output" id="bebopConsole">
-        <div class="console-line info">>> SYSTEM ONLINE</div>
+        <div class="console-line info">&gt;&gt; SYSTEM ONLINE</div>
         <div class="console-line">BEBOP TERMINAL READY</div>
         <div class="console-line">GATE CODE: <span class="gate-code-display empty" id="gateCodeDisplay">NONE</span></div>
       </div>
@@ -526,8 +538,10 @@ fitMatrix();
 function setView(view) {
   const isBebop = view === 'bebop';
 
-  // slide the thumb
-  elViewSwitch.classList.toggle('bigshot', !isBebop);
+  // PATCH 1: thumb tracks the ACTIVE option.
+  // Class .bebop present → thumb slides right onto [Bebop];
+  // absent → thumb rests on [Bigshot]. Same direction as the glow.
+  elViewSwitch.classList.toggle('bebop', isBebop);
 
   // glow the name of the terminal on screen
   elViewSwitch.querySelectorAll('.switch-option').forEach(function(btn) {
@@ -542,6 +556,10 @@ function setView(view) {
 
   // a hidden-then-shown panel needs a re-measure on some engines
   if (typeof ResizeObserver === 'undefined') setTimeout(fitMatrix, 50);
+
+  // PATCH 3: measure deterministically as soon as Bigshot is on screen —
+  // a panel that was display:none reports 0×0, and fitMatrix() skips it.
+  if (!isBebop) fitMatrix();
 }
 
 elViewSwitch.addEventListener('click', function(e) {
@@ -1189,7 +1207,7 @@ document.addEventListener('click', function(e) {
 /* ── Initialization ───────────────────────────────── */
 
 updateGateDisplay();
-setView('bebop');   // Bebop on screen at boot (both panels visible on desktop regardless)
+setView('bigshot');   // PATCH 2: Bigshot Matrix on screen at boot (both panels visible on desktop regardless)
 fitMatrix();
 
 printLine(elBebopConsole, '>> TYPE "HELP" FOR COMMANDS', 'info');
