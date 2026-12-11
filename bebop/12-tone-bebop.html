@@ -445,7 +445,7 @@ body::after {
 
     <div class="screen-display">
       <div class="console-output" id="bebopConsole">
-        <div class="console-line info">&gt;&gt; SYSTEM ONLINE</div>
+        <div class="console-line info">>> SYSTEM ONLINE</div>
         <div class="console-line">BEBOP TERMINAL READY</div>
         <div class="console-line">GATE CODE: <span class="gate-code-display empty" id="gateCodeDisplay">NONE</span></div>
       </div>
@@ -477,6 +477,7 @@ const elBebopPanel      = document.getElementById('bebopPanel');
 const elBigshotPanel    = document.getElementById('bigshotPanel');
 const elViewSwitch      = document.getElementById('viewSwitch');
 const elBigshotScreen   = document.getElementById('bigshotScreen');
+const elMainContainer   = document.querySelector('.main-container');
 
 let activeMatrix   = null;
 let activeBountyID = null;
@@ -490,6 +491,11 @@ const VALID_HANDLES = [];
 for (let i = 0; i < 12; i++) {
   const idx = String(i).padStart(2, '0');
   VALID_HANDLES.push('xp' + idx, 'xr' + idx, 'yp' + idx, 'yr' + idx);
+}
+
+const mqMobile = window.matchMedia('(max-width: 760px)');
+function isMobileLayout() {
+  return mqMobile.matches;
 }
 
 /* ── Matrix Fit (deterministic, all platforms) ────── */
@@ -529,6 +535,35 @@ window.addEventListener('orientationchange', function() {
   setTimeout(fitMatrix, 250);   // let the browser settle the new geometry
 });
 fitMatrix();
+
+/* ── Keyboard-aware layout (PATCH B) ──────────────── */
+/* The virtual keyboard overlays the layout viewport without
+   shrinking 100dvh, so the browser auto-scrolls the document
+   to keep the focused input in view — landing on blank space
+   below the container. Tracking visualViewport.height keeps
+   the whole panel inside the visible band above the keyboard.
+   Desktop is unaffected: the override clears above 760px. */
+
+if (window.visualViewport) {
+  const vv = window.visualViewport;
+
+  function clampToVisualViewport() {
+    if (isMobileLayout()) {
+      elMainContainer.style.height = vv.height + 'px';  // container ends just above the keyboard
+      window.scrollTo(0, 0);                            // neutralize any residual doc scroll
+    } else {
+      elMainContainer.style.height = '';                // desktop: fall back to CSS sizing
+    }
+  }
+
+  vv.addEventListener('resize', clampToVisualViewport);
+  vv.addEventListener('scroll', clampToVisualViewport);
+  window.addEventListener('orientationchange', function() {
+    setTimeout(clampToVisualViewport, 250);
+  });
+  mqMobile.addEventListener('change', clampToVisualViewport);  // crossing the breakpoint re-syncs
+  clampToVisualViewport();
+}
 
 /* ── View Switch (mobile one-view-at-a-time) ─────── */
 /* Harmless on desktop: both panels are visible there
@@ -1198,9 +1233,11 @@ document.addEventListener('click', function(e) {
   // ignore clicks on the switch itself
   if (e.target.closest('#viewSwitch')) return;
   if (e.target.closest('#bebopPanel')) {
-    elBebopInput.focus();
+    // PATCH A: preventScroll — tapping anywhere in the panel must not
+    // trigger the browser's focus-scroll into blank space below.
+    elBebopInput.focus({ preventScroll: true });
   } else if (e.target.closest('#bigshotPanel')) {
-    elBigshotInput.focus();
+    elBigshotInput.focus({ preventScroll: true });
   }
 });
 
