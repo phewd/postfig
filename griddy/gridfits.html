@@ -220,8 +220,9 @@ function resetToOrigin(){ focusCell(0); }
 // PATTERN-TRIGGER ENGINE (reusable, DOM-agnostic)
 //
 // A prefix trie over registered keywords. The engine keeps its own
-// SHADOW STATE (state machine, trie node, span of cells the candidate
-// term occupies, next expected cell) and is fed abstract events:
+// SHADOW STATE (state machine, trie node, the node PATH walked so far,
+// span of cells the candidate term occupies, next expected cell) and is
+// fed abstract events:
 //   feed(index, char)  a character appeared at a cell
 //   erase(index)       a cell's content was removed
 //   activate()         the user pressed Enter on an armed term
@@ -232,7 +233,13 @@ function resetToOrigin(){ focusCell(0); }
 //
 // Ordering guarantee: activate() runs the consume hook BEFORE the
 // effect handler, so snapshot effects fire on the already-consumed
-// grid — the $keyword never appears in the captured image.
+// grid — the $keyword never appears in the captured image — and the
+// host's consume hook reparks the cursor at the '$' home cell.
+//
+// Deletion is forgiving: any shorter prefix of a valid trie path is
+// itself valid, so erasing a keyword character BACKTRACKS the engine
+// to the surviving prefix (staying green) instead of killing the
+// capture. Only destroying the '$' itself disarms.
 // =====================================================================
 const mkNode = () => ({ children: new Map(), handler: null });
 
@@ -259,6 +266,7 @@ class PatternEngine {
   _idle() {
     this.state   = 'idle';     // idle | matching | armed
     this.node    = null;       // current trie node while matching
+    this.path    = [];         // trie nodes consumed so far (for backtracking)
     this.start   = -1;         // first span cell ('$', the trigger)
     this.end     = -1;         // last span cell consumed so far
     this.expected= -1;         // next cell index a keyword char must occupy
@@ -284,6 +292,7 @@ class PatternEngine {
       const next = this.node.children.get(ch);
       if (!next) return this._abort();   // not a valid prefix: border back to default
       this.node = next;
+      this.path.push(next);
       this.end = index;
       this.expected = index + 1;
       if (next.handler) {                // full keyword matched: arm it
@@ -306,14 +315,27 @@ class PatternEngine {
     if (ch === this.trigger) this._begin(index);
   }
 
+  // erasing a cell in the span rewinds the engine to the surviving
+  // prefix rather than killing the capture. characters after the
+  // erased cell (mid-term deletions) become untracked orphans.
   erase(index) {
-    // disturbing any cell inside the live span kills the candidate
-    if (this.start >= 0 && index >= this.start && index <= this.end) this._abort();
+    if (this.start < 0 || index < this.start || index > this.end) return;  // outside span
+    if (index === this.start) { this._abort(); return; }                   // the '$' died
+
+    const kept = index - this.start - 1;        // surviving keyword letters
+    this.path.length = kept;                    // rewind the walked node path
+    this.node = kept ? this.path[kept - 1] : this.root;
+    this.end = index - 1;
+    this.expected = index;                      // continuation resumes in the freed cell
+    this.state = 'matching';                    // armed -> matching: green returns
+    this.handler = null;
+    if (this.hooks.onMatch) this.hooks.onMatch();
   }
 
   _begin(index) {
     this.state = 'matching';
     this.node = this.root;
+    this.path = [];
     this.start = index;
     this.end = index;
     this.expected = index + 1;
@@ -360,7 +382,11 @@ const engine = new PatternEngine('$', {
   onMatch()  { setBorder('matching'); },
   onArm()    { setBorder('armed');    },
   onDisarm() { setBorder(); },
-  consume(a, b) { for (let i = a; i <= b; i++) if (cells[i]) cells[i].value = ''; }
+  // empty the span, then park the cursor at the '$' home cell
+  consume(a, b) {
+    for (let i = a; i <= b; i++) if (cells[i]) cells[i].value = '';
+    focusCell(a);                            // where the '$' had been sitting
+  }
 });
 
 // ---- keyword descriptions (single source of truth for $lsp) ----
@@ -685,7 +711,7 @@ gridsEl.addEventListener('click', e => {
 // ================= keyboard =================
 // all navigation is toroidal: rows wrap within themselves, columns wrap
 // within themselves, and the last row / column wraps back to the first,
-// so no cell is a cul-de-sac for any navigation key.
+// so no cell is a cul-de-sac to any navigation key.
 document.addEventListener('keydown', e => {
   const idx = cells.indexOf(e.target);
   if (idx < 0) { globalKeys(e); return; }
