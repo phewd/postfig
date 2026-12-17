@@ -271,19 +271,27 @@ function buildGrid() {
 // grid — the $keyword never appears in the captured image — and the
 // host's consume hook reparks the cursor at the '$' home cell.
 //
-// Deletion is forgiving: any shorter prefix of a valid trie path is
-// itself valid, so erasing a keyword character BACKTRACKS the engine
-// to the surviving prefix (staying green) instead of killing the
-// capture. Only destroying the '$' itself disarms.
+// Deletion is forgiving, twice over:
+//   1. erasing a keyword character in a LIVE span backtracks the
+//      engine to the surviving prefix (staying green).
+//   2. DEVIATION FORGIVENESS: erasing a character that killed a capture
+//      resurrects it — the engine re-reads the cells behind the erased
+//      one (through an injected reader) and, if they spell a '$' plus
+//      a valid trie prefix, snaps back into matching state with the
+//      cursor's next cell as the continuation point. so typing $fis
+//      then deleting the 's' lands you on a live $fi, green and ready
+//      for 't'.
 // =====================================================================
 const mkNode = () => ({ children: new Map(), handler: null });
 
 class PatternEngine {
-  constructor(trigger, hooks = {}) {
+  constructor(trigger, hooks = {}, reader = null) {
     this.trigger = trigger;                 // char that opens a capture ('$')
     this.hooks = hooks;
+    this.reader = reader;                   // i => char at cell i (for resurrection)
     this.root = mkNode();
     this.registered = new Map();
+    this.maxWordLen = 0;
     this._idle();
   }
 
@@ -296,6 +304,7 @@ class PatternEngine {
     }
     n.handler = handler;
     this.registered.set(word, handler);
+    if (word.length > this.maxWordLen) this.maxWordLen = word.length;
   }
 
   _idle() {
@@ -350,21 +359,64 @@ class PatternEngine {
     if (ch === this.trigger) this._begin(index);
   }
 
-  // erasing a cell in the span rewinds the engine to the surviving
-  // prefix rather than killing the capture. characters after the
-  // erased cell (mid-term deletions) become untracked orphans.
   erase(index) {
-    if (this.start < 0 || index < this.start || index > this.end) return;  // outside span
-    if (index === this.start) { this._abort(); return; }                   // the '$' died
+    // inside a live span: backtrack (never kill a surviving prefix)
+    if (this.start >= 0 && index >= this.start && index <= this.end) {
+      if (index === this.start) { this._abort(); return; }   // the '$' died
+      const kept = index - this.start - 1;                    // surviving letters
+      this.path.length = kept;                                // rewind node path
+      this.node = kept ? this.path[kept - 1] : this.root;
+      this.end = index - 1;
+      this.expected = index;                                  // resume in freed cell
+      this.state = 'matching';                                // green returns
+      this.handler = null;
+      if (this.hooks.onMatch) this.hooks.onMatch();
+      return;
+    }
+    // outside any live span: possibly resurrect an abandoned capture
+    this.tryResurrect(index);
+  }
 
-    const kept = index - this.start - 1;        // surviving keyword letters
-    this.path.length = kept;                    // rewind the walked node path
-    this.node = kept ? this.path[kept - 1] : this.root;
+  // deviation forgiveness: re-read the cells behind the erased one; if
+  // they spell '$' + a valid keyword prefix, resume matching there
+  tryResurrect(index) {
+    if (this.state !== 'idle' || !this.reader || !this.maxWordLen) return;
+
+    let str = '';
+    let i = index - 1;
+    while (i >= 0 && str.length <= this.maxWordLen) {
+      const ch = this.reader(i);
+      if (!ch) return;                      // gap before a '$': nothing to save
+      str = ch + str;
+      if (ch === this.trigger) break;       // found the '$'
+      i--;
+    }
+    if (i < 0 || str[0] !== this.trigger) return;
+
+    // walk the trie over the letters that follow the '$'
+    let n = this.root;
+    const p = [];
+    for (let k = 1; k < str.length; k++) {
+      const nx = n.children.get(str[k]);
+      if (!nx) return;                     // not even a valid prefix
+      n = nx; p.push(nx);
+    }
+
+    // resurrected: matching (or armed, if the surviving text is whole)
+    this.state = 'matching';
+    this.node = n;
+    this.path = p;
+    this.start = i;
     this.end = index - 1;
-    this.expected = index;                      // continuation resumes in the freed cell
-    this.state = 'matching';                    // armed -> matching: green returns
+    this.expected = index;                  // continuation point = erased cell
     this.handler = null;
-    if (this.hooks.onMatch) this.hooks.onMatch();
+    if (n.handler) {
+      this.state = 'armed';
+      this.handler = n.handler;
+      if (this.hooks.onArm) this.hooks.onArm();
+    } else if (this.hooks.onMatch) {
+      this.hooks.onMatch();
+    }
   }
 
   _begin(index) {
@@ -413,6 +465,7 @@ function setBorder(state) {
 const setImage = url => { bgLayer.style.backgroundImage = url ? `url("${url}")` : ''; };
 
 // ================= engine instance + keyword effects =================
+// the reader lets the engine see cell text for capture resurrection
 const engine = new PatternEngine('$', {
   onMatch()  { setBorder('matching'); },
   onArm()    { setBorder('armed');    },
@@ -422,9 +475,9 @@ const engine = new PatternEngine('$', {
     for (let i = a; i <= b; i++) setVal(i, '');
     setCursor(a);                            // where the '$' had been sitting
   }
-});
+}, i => vals[i]);
 
-// ---- keyword descriptions (single source of truth for $lsp) ----
+// ---- keyword descriptions (single source of truth for $help) ----
 const KEYWORD_DOCS = [
   ['peep',  'open the system upload prompt; chosen image sits behind the grid (display only), replacing any previous image. grid border turns black'],
   ['yeet',  'discard the image data and return the grid to its usual presentation. grid border returns to default'],
@@ -437,7 +490,7 @@ const KEYWORD_DOCS = [
   ['fits',  'cycle cell size: comfortable, cozy, compact; safe on mobile either way'],
   ['keep',  'save the grid text to this device; it is restored automatically the next time the page opens'],
   ['beam',  'encode the grid text into the page address as a shareable link; opening the link rebuilds the grid (the image does not travel)'],
-  ['lsp',   'copy to the clipboard this list of available keywords and their functions']
+  ['help',  'copy to the clipboard this list of available keywords and their functions']
 ];
 
 engine.register('peep', () => {
@@ -539,9 +592,9 @@ engine.register('beam', () => {
   location.hash = BEAM_TAG + encodeURIComponent(gridText());
 });
 
-// $lsp — copy the keyword manifest to the clipboard, blank line between
-// entries for readability
-engine.register('lsp', async () => {
+// $help — copy the keyword manifest to the clipboard, blank line
+// between entries for readability
+engine.register('help', async () => {
   const lines = KEYWORD_DOCS.map(([w, d]) => `$${w} - ${d}`);
   const dateStr = new Date().toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' });
   const text = lines.join('\n\n') +
@@ -694,16 +747,21 @@ function fillGridFromText(text) {
   }
 }
 
+// returns true if any content was restored
 function restorePersisted() {
   // a beam link wins over a kept snapshot
   if (location.hash.startsWith('#' + BEAM_TAG)) {
     try { fillGridFromText(decodeURIComponent(location.hash.slice(BEAM_TAG.length + 1))); } catch (err) {}
-    return;
+    return /\S/.test(gridText());
   }
   try {
     const kept = localStorage.getItem(KEEP_KEY);
-    if (kept) fillGridFromText(kept);
+    if (kept) {
+      fillGridFromText(kept);
+      return true;
+    }
   } catch (err) {}
+  return false;
 }
 
 // ================= Tier 2 input core =================
@@ -713,6 +771,12 @@ function restorePersisted() {
 // Compositions (swipe typing, autocorrect, IME) are held until they
 // COMMIT, then drained whole — the focus never moves, so the keyboard's
 // input connection is never severed mid-word.
+//
+// Hold-to-repeat Backspace needs NO extra machinery here: the OS-level
+// key repeat (physical or soft keyboard) re-delivers the delete event at
+// its own cadence — repeated keydown Backspace, or repeated
+// beforeinput deleteContentBackward — and each event maps to exactly
+// one deletePrevCell(). Event-per-press is the repeat mechanism.
 
 let composing = false;
 
@@ -815,7 +879,7 @@ function gridKeys(e) {
     globalKeys(e); return;
   } else if (e.key === 'Backspace') {
     e.preventDefault();
-    deletePrevCell();
+    deletePrevCell();                       // OS key-repeat: more events, more deletes
     return;
   } else if (e.key === 'ArrowRight') {
     // last cell of the row wraps to the first cell of that same row
@@ -929,11 +993,35 @@ document.getElementById('submitLoad').addEventListener('click', () => {
   resetToOrigin();                           // button click = gesture: may summon keyboard
 });
 
+// ================= boot: the grid teaches itself its first word =======
+// On a fresh visit (nothing kept, no beam), the grid types $fits into
+// the first five cells through the REAL engine — the border goes green
+// on the '$', purple-armed once the word completes — then activates the
+// term for real: the cells are consumed and the fits effect runs, so
+// the page settles in cozy (24px) mode. $fits cycles onward from there.
+async function bootDemo() {
+  const word = '$fits';
+  for (let i = 0; i < word.length; i++) {
+    setVal(i, word[i]);
+    engine.feed(i, word[i]);                // authentic border transitions
+    const cell = cells[i];
+    cell.classList.remove('glow');
+    void cell.offsetWidth;
+    cell.classList.add('glow');
+    setCursor(i + 1);
+    await sleep(240);
+  }
+  await sleep(520);                          // let the armed purple glow breathe
+  engine.activate();                        // consume $fits + run the effect for real
+  await sleep(300);
+}
+
 // ================= init =================
 async function init() {
   buildGrid();
-  await cascade(() => '');
-  restorePersisted();                       // beam link first, then $keep data
+  await cascade(() => '');                  // the traditional boot wipe
+  const hadContent = restorePersisted();    // beam link first, then $keep data
+  if (!hadContent) await bootDemo();        // teach the word only on a fresh grid
   resetToOrigin();
   cap.focus();                              // desktop: grid is live immediately
 }
