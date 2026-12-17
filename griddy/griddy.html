@@ -132,15 +132,21 @@ body{
   }
 }
 
-/* logical cursor replaces native focus/selection: a very visible orange
-   frame (solid ring + warm fill) with a blue shadow glowing off the cell */
-.grid .cell.cur{
-  position:relative;z-index:2;             /* shadow floats above neighbours */
-  background:rgba(255,140,0,.20);
-  box-shadow:
-    inset 0 0 0 2px #ff8c00,               /* orange ring */
-    0 0 8px 2px rgba(45,120,255,.90),      /* blue shadow */
-    0 0 16px 4px rgba(45,120,255,.45);
+/* logical cursor: a thin golden square outline, 63% of the cell, centered,
+   sharp corners, interior perfectly transparent — no fill, no tint, no
+   shadow, no glow. Drawn as an ::after overlay so the cell itself is
+   untouched. */
+.grid .cell.cur{position:relative;z-index:2}
+.grid .cell.cur::after{
+  content:"";
+  position:absolute;
+  left:50%;top:50%;
+  width:63%;height:63%;
+  transform:translate(-50%,-50%);
+  box-sizing:border-box;
+  border:1px solid gold;
+  background:transparent;
+  pointer-events:none;
 }
 
 /* the one true input: offscreen, invisible, permanently focused while
@@ -223,7 +229,7 @@ function setVal(i, ch) {
   cells[i].textContent = vals[i];
 }
 
-// move the logical cursor (visual ring + scroll), no DOM focus involved
+// move the logical cursor (golden ring + scroll), no DOM focus involved
 function setCursor(i) {
   if (i < 0 || i >= cells.length) return;
   if (cells[cursorIdx]) cells[cursorIdx].classList.remove('cur');
