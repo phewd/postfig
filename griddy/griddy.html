@@ -81,7 +81,7 @@ body{
 .frame.peeped .bgLayer{opacity:.37}
 .frame.peeped.bare .bgLayer{opacity:0}    /* 'bare': image momentarily hidden */
 
-/* ---- grid lines: faint steel by default, bolder + dark in peep mode ---- */
+/* ---- grid: passive cell divs (Tier 2 hidden-input architecture) ---- */
 .gridsWrap{display:flex;overflow-x:auto;max-width:calc(100vw - 24px);padding-bottom:2px;position:relative}
 .grids{display:flex;margin:0 auto}
 .grid{
@@ -90,22 +90,31 @@ body{
   grid-auto-rows:var(--cell);
   border-left:1px solid var(--line);
   border-top:1px solid var(--line);
+  touch-action:manipulation;               /* no double-tap-zoom delay on cells */
+  -webkit-tap-highlight-color:transparent;
 }
-.grid input{
+.grid .cell{
   width:var(--cell);height:var(--cell);
   background:transparent;border:none;
   border-right:1px solid var(--line);
   border-bottom:1px solid var(--line);
-  color:var(--amber);caret-color:var(--amber);
+  color:var(--amber);
   font:calc(var(--cell) * 0.79)/var(--cell)
     "Cascadia Code","Cascadia Mono","Consolas","Menlo","Liberation Mono",monospace;
-  text-align:center;padding:0 0 calc(var(--cell) * 0.06) 0;outline:none;
+  text-align:center;
+  display:flex;align-items:center;justify-content:center;
+  padding:0 0 calc(var(--cell) * 0.06) 0;
+  user-select:none;cursor:default;
+}
+/* logical cursor replaces native focus/selection */
+.grid .cell.cur{
+  box-shadow:inset 0 0 0 1px color-mix(in srgb, var(--frame) 50%, transparent);
 }
 .frame.peeped .grid{
   border-left:2px solid rgba(5,8,12,.85);
   border-top:2px solid rgba(5,8,12,.85);
 }
-.frame.peeped .grid input{
+.frame.peeped .grid .cell{
   border-right:2px solid rgba(5,8,12,.85);
   border-bottom:2px solid rgba(5,8,12,.85);
   /* amber glyphs over a photo: dark halo lifts them off bright areas */
@@ -114,11 +123,8 @@ body{
 /* 'hide': grid lines vanish in all modes; must come after the peeped
    rules so it overrides them. Restored by 'show'. */
 .frame.nolines .grid{border-left-color:transparent;border-top-color:transparent}
-.frame.nolines .grid input{border-right-color:transparent;border-bottom-color:transparent}
-.grid input:focus{
-  box-shadow:inset 0 0 0 1px color-mix(in srgb, var(--frame) 50%, transparent);
-}
-.grid input.glow{animation:cellGlow 120ms ease-out}
+.frame.nolines .grid .cell{border-right-color:transparent;border-bottom-color:transparent}
+.grid .cell.glow{animation:cellGlow 120ms ease-out}
 @keyframes cellGlow{
   0%{
     box-shadow:inset 0 0 0 1px color-mix(in srgb, var(--frame) 75%, transparent);
@@ -128,6 +134,16 @@ body{
     box-shadow:inset 0 0 0 1px transparent;
     text-shadow:0 0 8px transparent;
   }
+}
+
+/* the one true input: offscreen, invisible, permanently focused while
+   the grid is active. 16px font so iOS never zooms on its focus. */
+#cap{
+  position:fixed;top:0;left:0;
+  width:1px;height:1px;
+  opacity:0;border:none;padding:0;margin:0;
+  background:transparent;color:transparent;caret-color:transparent;
+  font-size:16px;z-index:-1;
 }
 
 /* controls: 12 cells wide, centered, all lowercase */
@@ -169,6 +185,9 @@ button:hover{background:#1d2229;border-color:#3a414b}
   </div>
 </div>
 <input type="file" id="fileIn" accept="image/*" hidden>
+<!-- the capture input: all typing, keyboard and IME, lands here -->
+<input type="text" id="cap" autocomplete="off" autocapitalize="off"
+       autocorrect="off" spellcheck="false" aria-label="grid capture input">
 <script>
 'use strict';
 const COLS = 12, ROWS = 24, TOTAL = COLS * ROWS;
@@ -179,49 +198,66 @@ const paste   = document.getElementById('paste');
 const frame   = document.getElementById('frame');
 const bgLayer = document.getElementById('bgLayer');
 const fileIn  = document.getElementById('fileIn');
+const cap     = document.getElementById('cap');
 
 // ================= cell registry =================
-let cells = [];
+// Tier 2: cells are PASSIVE divs; a parallel vals[] holds the data and
+// a single hidden #cap input receives every keystroke. The logical
+// cursor (cursorIdx) decides which cell a keystroke belongs to.
+let cells = [];                             // passive cell divs
+let vals  = [];                             // one-char strings ('' = empty)
+let cursorIdx = 0;                          // logical cursor position
+
 const rowOf = i => Math.floor(i / COLS);
 const colOf = i => i % COLS;
+
+function setVal(i, ch) {
+  vals[i] = ch ? ch[0] : '';
+  cells[i].textContent = vals[i];
+}
+
+// move the logical cursor (visual ring + scroll), no DOM focus involved
+function setCursor(i) {
+  if (i < 0 || i >= cells.length) return;
+  if (cells[cursorIdx]) cells[cursorIdx].classList.remove('cur');
+  cursorIdx = i;
+  cells[i].classList.add('cur');
+  cells[i].scrollIntoView({ block: 'nearest', inline: 'nearest' });
+}
+
+// point BOTH the cursor and the real DOM focus at the grid; used from
+// gesture contexts (clicks, buttons) where cap.focus() may summon a
+// soft keyboard on mobile.
+function engageGrid(i) {
+  setCursor(i);
+  cap.focus();
+}
+
+function resetToOrigin(){ engageGrid(0); }
 
 // ================= build grid =================
 function buildGrid() {
   gridsEl.innerHTML = '';
   cells = [];
+  vals = new Array(TOTAL).fill('');
   const gd = document.createElement('div');
   gd.className = 'grid';
   for (let i = 0; i < TOTAL; i++) {
-    const inp = document.createElement('input');
-    inp.type = 'text';
-    inp.maxLength = 1;
-    inp.setAttribute('autocomplete', 'off');
-    // touch / mobile keyboard friendliness
-    inp.setAttribute('autocapitalize', 'off');
-    inp.setAttribute('autocorrect', 'off');
-    inp.setAttribute('spellcheck', 'false');
-    inp.addEventListener('input', onCellInput);
-    gd.appendChild(inp);
-    cells.push(inp);
+    const cell = document.createElement('div');
+    cell.className = 'cell';
+    gd.appendChild(cell);
+    cells.push(cell);
   }
   gridsEl.appendChild(gd);
 }
-
-// ================= focus + reset invariant =================
-function focusCell(i) {
-  if (i < 0 || i >= cells.length) return;
-  cells[i].focus();
-  cells[i].select();
-  cells[i].scrollIntoView({ block: 'nearest', inline: 'nearest' });
-}
-function resetToOrigin(){ focusCell(0); }
 
 // =====================================================================
 // PATTERN-TRIGGER ENGINE (reusable, DOM-agnostic)
 //
 // A prefix trie over registered keywords. The engine keeps its own
-// SHADOW STATE (state machine, trie node, span of cells the candidate
-// term occupies, next expected cell) and is fed abstract events:
+// SHADOW STATE (state machine, trie node, the node PATH walked so far,
+// span of cells the candidate term occupies, next expected cell) and is
+// fed abstract events:
 //   feed(index, char)  a character appeared at a cell
 //   erase(index)       a cell's content was removed
 //   activate()         the user pressed Enter on an armed term
@@ -232,7 +268,13 @@ function resetToOrigin(){ focusCell(0); }
 //
 // Ordering guarantee: activate() runs the consume hook BEFORE the
 // effect handler, so snapshot effects fire on the already-consumed
-// grid — the $keyword never appears in the captured image.
+// grid — the $keyword never appears in the captured image — and the
+// host's consume hook reparks the cursor at the '$' home cell.
+//
+// Deletion is forgiving: any shorter prefix of a valid trie path is
+// itself valid, so erasing a keyword character BACKTRACKS the engine
+// to the surviving prefix (staying green) instead of killing the
+// capture. Only destroying the '$' itself disarms.
 // =====================================================================
 const mkNode = () => ({ children: new Map(), handler: null });
 
@@ -259,6 +301,7 @@ class PatternEngine {
   _idle() {
     this.state   = 'idle';     // idle | matching | armed
     this.node    = null;       // current trie node while matching
+    this.path    = [];         // trie nodes consumed so far (for backtracking)
     this.start   = -1;         // first span cell ('$', the trigger)
     this.end     = -1;         // last span cell consumed so far
     this.expected= -1;         // next cell index a keyword char must occupy
@@ -284,6 +327,7 @@ class PatternEngine {
       const next = this.node.children.get(ch);
       if (!next) return this._abort();   // not a valid prefix: border back to default
       this.node = next;
+      this.path.push(next);
       this.end = index;
       this.expected = index + 1;
       if (next.handler) {                // full keyword matched: arm it
@@ -306,14 +350,27 @@ class PatternEngine {
     if (ch === this.trigger) this._begin(index);
   }
 
+  // erasing a cell in the span rewinds the engine to the surviving
+  // prefix rather than killing the capture. characters after the
+  // erased cell (mid-term deletions) become untracked orphans.
   erase(index) {
-    // disturbing any cell inside the live span kills the candidate
-    if (this.start >= 0 && index >= this.start && index <= this.end) this._abort();
+    if (this.start < 0 || index < this.start || index > this.end) return;  // outside span
+    if (index === this.start) { this._abort(); return; }                   // the '$' died
+
+    const kept = index - this.start - 1;        // surviving keyword letters
+    this.path.length = kept;                    // rewind the walked node path
+    this.node = kept ? this.path[kept - 1] : this.root;
+    this.end = index - 1;
+    this.expected = index;                      // continuation resumes in the freed cell
+    this.state = 'matching';                    // armed -> matching: green returns
+    this.handler = null;
+    if (this.hooks.onMatch) this.hooks.onMatch();
   }
 
   _begin(index) {
     this.state = 'matching';
     this.node = this.root;
+    this.path = [];
     this.start = index;
     this.end = index;
     this.expected = index + 1;
@@ -360,7 +417,11 @@ const engine = new PatternEngine('$', {
   onMatch()  { setBorder('matching'); },
   onArm()    { setBorder('armed');    },
   onDisarm() { setBorder(); },
-  consume(a, b) { for (let i = a; i <= b; i++) if (cells[i]) cells[i].value = ''; }
+  // empty the span, then park the cursor at the '$' home cell
+  consume(a, b) {
+    for (let i = a; i <= b; i++) setVal(i, '');
+    setCursor(a);                            // where the '$' had been sitting
+  }
 });
 
 // ---- keyword descriptions (single source of truth for $lsp) ----
@@ -573,11 +634,10 @@ function renderGridCanvas() {
     ctx.shadowBlur = 6 * SNAP_SCALE;
   }
   for (let i = 0; i < TOTAL; i++) {
-    const v = cells[i].value;
-    if (!v) continue;
+    if (!vals[i]) continue;
     const x = (colOf(i) + 0.5) * S;
     const y = (rowOf(i) + 0.5) * S + fs * 0.03;   // optical baseline nudge
-    ctx.fillText(v[0], x, y);
+    ctx.fillText(vals[i][0], x, y);
   }
   ctx.shadowColor = 'transparent';
   ctx.shadowBlur = 0;
@@ -630,7 +690,7 @@ function fillGridFromText(text) {
   for (let r = 0; r < ROWS; r++) {
     const chars = Array.from(lines[r] || '');
     for (let c = 0; c < COLS; c++)
-      cells[r * COLS + c].value = chars[c] || '';
+      setVal(r * COLS + c, chars[c] || '');
   }
 }
 
@@ -646,49 +706,98 @@ function restorePersisted() {
   } catch (err) {}
 }
 
-// ================= input handling =================
-function onCellInput(e) {
-  const inp = e.target;
-  const idx = cells.indexOf(inp);
+// ================= Tier 2 input core =================
+// Everything typed anywhere lands in #cap. Text is drained from it
+// character by character into the logical cursor, feeding the engine
+// at the true cell indices so keywords behave exactly as before.
+// Compositions (swipe typing, autocorrect, IME) are held until they
+// COMMIT, then drained whole — the focus never moves, so the keyboard's
+// input connection is never severed mid-word.
 
-  // feed the shadow layer first (value==='' means a deletion, incl. mobile)
-  engine.feed(idx, inp.value ? inp.value[0] : '');
+let composing = false;
 
-  if (!inp.value) return;                 // deletion: stay put
-
-  // insertion advance: left to right, wraps from the ultimate cell to the origin
-  focusCell((idx + 1) % cells.length);
+// place one committed character at the logical cursor and advance
+// toroidally (ultimate cell wraps to origin)
+function commitChar(ch) {
+  if (ch === '\r' || ch === '\n') {
+    // pasted/newline text: drop to the first cell of the next row
+    const r = rowOf(cursorIdx);
+    setCursor(r < ROWS - 1 ? (r + 1) * COLS : 0);
+    return;
+  }
+  if (!ch) return;
+  setVal(cursorIdx, ch);
+  engine.feed(cursorIdx, ch);
+  setCursor((cursorIdx + 1) % TOTAL);
 }
 
-// mobile/virtual keyboards often deliver Enter as a beforeinput newline
-gridsEl.addEventListener('beforeinput', e => {
-  if (engine.isArmed &&
-      (e.inputType === 'insertLineBreak' ||
-       e.inputType === 'insertNewline'  ||
-       e.inputType === 'insertParagraph')) {
+// drain any pending text from the capture input
+function drainCap() {
+  const text = cap.value;
+  if (!text) return;
+  cap.value = '';
+  for (const ch of Array.from(text)) commitChar(ch);
+}
+
+cap.addEventListener('compositionstart', () => { composing = true; });
+cap.addEventListener('compositionupdate', () => { /* hold: wait for commit */ });
+cap.addEventListener('compositionend', () => {
+  composing = false;
+  drainCap();                               // commit the finalized text whole
+});
+
+cap.addEventListener('input', e => {
+  if (composing || e.isComposing) return;   // mid-composition: do not disturb
+  drainCap();
+});
+
+// beforeinput: intercept the two gestures that cannot be seen in `input`
+cap.addEventListener('beforeinput', e => {
+  // virtual-keyboard Backspace: nothing in cap to delete, so it means
+  // "delete the previous cell", toroidally
+  if (e.inputType === 'deleteContentBackward' && cap.value === '') {
     e.preventDefault();
-    engine.activate();
+    deletePrevCell();
+    return;
+  }
+  // virtual-keyboard Enter, often delivered as an inserted newline
+  if (e.inputType === 'insertLineBreak' ||
+      e.inputType === 'insertNewline'  ||
+      e.inputType === 'insertParagraph') {
+    e.preventDefault();
+    if (engine.isArmed) engine.activate();
+    else setCursor(((rowOf(cursorIdx) + 1) % ROWS) * COLS);
   }
 });
 
-// ================= pointer: click / tap a cell to focus it =================
-// Delegated on the container, so it works for every cell and for both
-// mouse and touch. focusCell also selects, putting the cell in exactly
-// the same ready-for-input state as keyboard navigation (existing glyph
-// highlighted, next keystroke replaces it). Runs after the browser's
-// native focus, so it can only reinforce it, never fight it.
+// Backspace semantics preserved: previous cell, wrapping; from the
+// origin, deletes the ultimate cell
+function deletePrevCell() {
+  const prev = (cursorIdx - 1 + TOTAL) % TOTAL;
+  setVal(prev, '');
+  engine.erase(prev);
+  setCursor(prev);
+}
+
+// ================= pointer: click / tap a cell to position the cursor ====
+// Delegated: works for every cell, mouse and touch. The click is a user
+// gesture, so cap.focus() legitimately summons the soft keyboard.
 gridsEl.addEventListener('click', e => {
   const idx = cells.indexOf(e.target);
-  if (idx >= 0) focusCell(idx);
+  if (idx >= 0) engageGrid(idx);
 });
 
 // ================= keyboard =================
 // all navigation is toroidal: rows wrap within themselves, columns wrap
 // within themselves, and the last row / column wraps back to the first,
-// so no cell is a cul-de-sac for any navigation key.
+// so no cell is a cul-de-sac to any navigation key.
 document.addEventListener('keydown', e => {
-  const idx = cells.indexOf(e.target);
-  if (idx < 0) { globalKeys(e); return; }
+  if (e.target === cap) { gridKeys(e); return; }
+  globalKeys(e);
+});
+
+function gridKeys(e) {
+  const idx = cursorIdx;
   const r = rowOf(idx), c = colOf(idx);
   let t = -1;
 
@@ -706,11 +815,7 @@ document.addEventListener('keydown', e => {
     globalKeys(e); return;
   } else if (e.key === 'Backspace') {
     e.preventDefault();
-    // previous cell, wrapping: from the origin, deletes the ultimate cell
-    const prev = (idx - 1 + cells.length) % cells.length;
-    cells[prev].value = '';
-    engine.erase(prev);
-    focusCell(prev);
+    deletePrevCell();
     return;
   } else if (e.key === 'ArrowRight') {
     // last cell of the row wraps to the first cell of that same row
@@ -726,9 +831,9 @@ document.addEventListener('keydown', e => {
     t = ((r - 1 + ROWS) % ROWS) * COLS + c;
   }
 
-  if (t >= 0) { e.preventDefault(); focusCell(t); }
+  if (t >= 0) { e.preventDefault(); setCursor(t); }
   else globalKeys(e);
-});
+}
 
 function globalKeys(e) {
   if (e.target === paste) return;
@@ -740,18 +845,23 @@ function globalKeys(e) {
   if (e.ctrlKey && k === 'x')              { e.preventDefault(); doCopy().then(doClear); return; }
 }
 
+// keep the grid engaged: if the capture input is blurred for mundane
+// reasons (dialog closing, stray click), a click on the grid re-engages;
+// background clicks re-focus the grid silently on desktop
+frame.addEventListener('click', () => { if (document.activeElement !== cap) cap.focus(); });
+
 // ================= clear wipe (1 ms integer stagger) =================
 const sleep = ms => new Promise(res => setTimeout(res, ms));
 
 async function cascade(transformFn, { perCell = 1 } = {}) {
   for (let k = 0; k < cells.length; k++) {
     setTimeout(() => {
-      const inp = cells[k];
-      if (!inp) return;
-      inp.classList.remove('glow');
-      void inp.offsetWidth;
-      inp.classList.add('glow');
-      inp.value = transformFn(inp.value, k);
+      const cell = cells[k];
+      if (!cell) return;
+      cell.classList.remove('glow');
+      void cell.offsetWidth;
+      cell.classList.add('glow');
+      setVal(k, transformFn(vals[k], k));
     }, k * perCell);                        // browsers clamp sub-ms; 1ms is the floor
   }
   return sleep(cells.length * perCell + 100);
@@ -767,8 +877,7 @@ function gridText() {
   for (let r = 0; r < ROWS; r++) {
     let line = '';
     for (let c = 0; c < COLS; c++) {
-      const v = cells[r * COLS + c].value;
-      line += v ? v[0] : ' ';
+      line += vals[r * COLS + c] || ' ';
     }
     text += line + '\n';
   }
@@ -792,7 +901,10 @@ function copyFallback(){
   try { document.execCommand('copy'); } catch (err) {}
   ta.remove();
 }
-document.getElementById('copyBtn').addEventListener('click', () => doCopy());
+document.getElementById('copyBtn').addEventListener('click', () => {
+  doCopy();
+  cap.focus();                              // stay grid-engaged after the button
+});
 
 async function doClear() {
   await cascade(() => '');
@@ -814,7 +926,7 @@ document.getElementById('submitLoad').addEventListener('click', () => {
   fillGridFromText(paste.value);
   engine.reset();                           // bulk load invalidates any live term
   loader.classList.remove('show');
-  resetToOrigin();
+  resetToOrigin();                           // button click = gesture: may summon keyboard
 });
 
 // ================= init =================
@@ -823,6 +935,7 @@ async function init() {
   await cascade(() => '');
   restorePersisted();                       // beam link first, then $keep data
   resetToOrigin();
+  cap.focus();                              // desktop: grid is live immediately
 }
 init();
 </script>
