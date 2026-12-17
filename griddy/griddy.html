@@ -132,28 +132,20 @@ body{
   }
 }
 
-/* logical cursor: four baby-blue corner brackets pinned to the cell
-   boundary — short L-shaped marks at each corner, nothing along the
-   edges, interior untouched. Drawn as an ::after overlay so the cell
-   itself is not repainted. */
+/* logical cursor: a thin red crosshair centered in the cell, spanning
+   its full width and height — nothing else. Drawn as an ::after overlay
+   so the cell itself is not repainted. */
 .grid .cell.cur{position:relative;z-index:2}
 .grid .cell.cur::after{
   content:"";
   position:absolute;
   inset:0;
   pointer-events:none;
-  --cl:calc(var(--cell) * 0.34);      /* arm length of each bracket */
-  --ct:2px;                           /* bracket thickness */
-  --cc:#89cff0;                       /* baby blue */
+  --cx:#ff3b30;                        /* red */
+  --ct:1px;                            /* stroke thickness */
   background:
-    linear-gradient(var(--cc),var(--cc)) left  top    / var(--cl) var(--ct) no-repeat,
-    linear-gradient(var(--cc),var(--cc)) left  top    / var(--ct) var(--cl) no-repeat,
-    linear-gradient(var(--cc),var(--cc)) right top    / var(--cl) var(--ct) no-repeat,
-    linear-gradient(var(--cc),var(--cc)) right top    / var(--ct) var(--cl) no-repeat,
-    linear-gradient(var(--cc),var(--cc)) left  bottom / var(--cl) var(--ct) no-repeat,
-    linear-gradient(var(--cc),var(--cc)) left  bottom / var(--ct) var(--cl) no-repeat,
-    linear-gradient(var(--cc),var(--cc)) right bottom / var(--cl) var(--ct) no-repeat,
-    linear-gradient(var(--cc),var(--cc)) right bottom / var(--ct) var(--cl) no-repeat;
+    linear-gradient(var(--cx),var(--cx)) center / var(--ct) 100% no-repeat,
+    linear-gradient(var(--cx),var(--cx)) center / 100% var(--ct) no-repeat;
 }
 
 /* the one true input: offscreen, invisible, permanently focused while
@@ -236,7 +228,7 @@ function setVal(i, ch) {
   cells[i].textContent = vals[i];
 }
 
-// move the logical cursor (corner brackets + scroll), no DOM focus involved
+// move the logical cursor (crosshair + scroll), no DOM focus involved
 function setCursor(i) {
   if (i < 0 || i >= cells.length) return;
   if (cells[cursorIdx]) cells[cursorIdx].classList.remove('cur');
@@ -472,7 +464,6 @@ class PatternEngine {
 let imageActive = false;
 let bareTimer   = null;                      // pending un-bare timeout
 let peepImg     = null;                      // decoded Image, for canvas snapshots
-let peepReady   = Promise.resolve();         // resolves when peepImg is decodable
 
 // peeped is the baseline look while an image is present; matching /
 // armed states layer on top of it, in either mode.
@@ -524,7 +515,6 @@ engine.register('peep', () => {
 engine.register('yeet', () => {
   imageActive = false;
   peepImg = null;
-  peepReady = Promise.resolve();
   setImage('');
   frame.classList.remove('bare');           // no image left to bare
   clearTimeout(bareTimer);
@@ -643,7 +633,6 @@ fileIn.addEventListener('change', () => {
     setImage(rd.result);
     // decode once for canvas snapshots (data URLs never taint a canvas)
     const img = new Image();
-    peepReady = new Promise(res => { img.onload = res; img.onerror = res; });
     img.src = rd.result;
     peepImg = img;
     setBorder();                          // peep mode: black border, 37% image, bold dark lines
