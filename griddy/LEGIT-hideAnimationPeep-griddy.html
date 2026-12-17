@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>12 &times; 24 Character Grid</title>
+<title>GRIDDY</title>
 <style>
 :root{
   --bg:#0c0e11;
@@ -627,6 +627,7 @@ fileIn.addEventListener('change', () => {
     img.src = rd.result;
     peepImg = img;
     setBorder();                          // peep mode: black border, 37% image, bold dark lines
+    hideDemo();                           // teach $hide: type it, arm it, commit it
   };
   rd.readAsDataURL(f);
 });
@@ -993,27 +994,53 @@ document.getElementById('submitLoad').addEventListener('click', () => {
   resetToOrigin();                           // button click = gesture: may summon keyboard
 });
 
-// ================= boot: the grid teaches itself its first word =======
-// On a fresh visit (nothing kept, no beam), the grid types $fits into
-// the first five cells through the REAL engine — the border goes green
-// on the '$', purple-armed once the word completes — then activates the
-// term for real: the cells are consumed and the fits effect runs, so
-// the page settles in cozy (24px) mode. $fits cycles onward from there.
-async function bootDemo() {
-  const word = '$fits';
+// ================= demo animations =================
+// shared machinery: type a '$' + keyword through the REAL engine into
+// five consecutive cells, glowing each as it lands, then genuinely
+// activate the term (consume + effect). cell content that pre-exists
+// in the demo span is saved and restored silently afterwards, and the
+// cursor returns to where the user left it.
+async function demoTerm(word) {
+  if (engine.state !== 'idle') return;      // never trample a live capture
+  const start = 0;
+  const savedCells = [], savedCursor = cursorIdx;
+  for (let i = 0; i < word.length; i++) savedCells.push(vals[start + i] || '');
+
   for (let i = 0; i < word.length; i++) {
-    setVal(i, word[i]);
-    engine.feed(i, word[i]);                // authentic border transitions
-    const cell = cells[i];
+    setVal(start + i, word[i]);
+    engine.feed(start + i, word[i]);        // authentic border transitions
+    const cell = cells[start + i];
     cell.classList.remove('glow');
     void cell.offsetWidth;
     cell.classList.add('glow');
-    setCursor(i + 1);
+    setCursor(start + i + 1);
     await sleep(240);
   }
   await sleep(520);                          // let the armed purple glow breathe
-  engine.activate();                        // consume $fits + run the effect for real
+  engine.activate();                        // consume the term + run the effect for real
   await sleep(300);
+
+  // restore whatever the demo overwrote — silently: setVal only, no
+  // engine feed, so restored letters (even a stray '$') never wake a
+  // capture that the user never typed.
+  for (let i = 0; i < savedCells.length; i++) setVal(start + i, savedCells[i]);
+  setCursor(savedCursor);
+}
+
+// boot teaching: on a fresh visit (nothing kept, no beam), the grid
+// types $fits into the first five cells, then calls the command for
+// real — the page settles in cozy (24px) mode.
+async function bootDemo() {
+  await demoTerm('$fits');
+}
+
+// peep teaching: when an image finishes loading, the grid types $hide
+// and commits it, actually hiding the lines — but ONLY if they aren't
+// hidden already. calling peep again while hidden skips the demo;
+// $show re-arms it for the next peep.
+function hideDemo() {
+  if (frame.classList.contains('nolines')) return;   // already hidden: no demo
+  demoTerm('$hide');
 }
 
 // ================= init =================
