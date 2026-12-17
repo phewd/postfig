@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>GRIDDY</title>
+<title>12 &times; 24 Character Grid</title>
 <style>
 :root{
   --bg:#0c0e11;
@@ -106,10 +106,6 @@ body{
   padding:0 0 calc(var(--cell) * 0.06) 0;
   user-select:none;cursor:default;
 }
-/* logical cursor replaces native focus/selection */
-.grid .cell.cur{
-  box-shadow:inset 0 0 0 1px color-mix(in srgb, var(--frame) 50%, transparent);
-}
 .frame.peeped .grid{
   border-left:2px solid rgba(5,8,12,.85);
   border-top:2px solid rgba(5,8,12,.85);
@@ -134,6 +130,22 @@ body{
     box-shadow:inset 0 0 0 1px transparent;
     text-shadow:0 0 8px transparent;
   }
+}
+
+/* logical cursor: a thin red crosshair centered in the cell, spanning
+   its full width and height — nothing else. Drawn as an ::after overlay
+   so the cell itself is not repainted. */
+.grid .cell.cur{position:relative;z-index:2}
+.grid .cell.cur::after{
+  content:"";
+  position:absolute;
+  inset:0;
+  pointer-events:none;
+  --cx:#ff3b30;                        /* red */
+  --ct:1px;                            /* stroke thickness */
+  background:
+    linear-gradient(var(--cx),var(--cx)) center / var(--ct) 100% no-repeat,
+    linear-gradient(var(--cx),var(--cx)) center / 100% var(--ct) no-repeat;
 }
 
 /* the one true input: offscreen, invisible, permanently focused while
@@ -216,7 +228,7 @@ function setVal(i, ch) {
   cells[i].textContent = vals[i];
 }
 
-// move the logical cursor (visual ring + scroll), no DOM focus involved
+// move the logical cursor (crosshair + scroll), no DOM focus involved
 function setCursor(i) {
   if (i < 0 || i >= cells.length) return;
   if (cells[cursorIdx]) cells[cursorIdx].classList.remove('cur');
@@ -452,7 +464,6 @@ class PatternEngine {
 let imageActive = false;
 let bareTimer   = null;                      // pending un-bare timeout
 let peepImg     = null;                      // decoded Image, for canvas snapshots
-let peepReady   = Promise.resolve();         // resolves when peepImg is decodable
 
 // peeped is the baseline look while an image is present; matching /
 // armed states layer on top of it, in either mode.
@@ -504,7 +515,6 @@ engine.register('peep', () => {
 engine.register('yeet', () => {
   imageActive = false;
   peepImg = null;
-  peepReady = Promise.resolve();
   setImage('');
   frame.classList.remove('bare');           // no image left to bare
   clearTimeout(bareTimer);
@@ -623,7 +633,6 @@ fileIn.addEventListener('change', () => {
     setImage(rd.result);
     // decode once for canvas snapshots (data URLs never taint a canvas)
     const img = new Image();
-    peepReady = new Promise(res => { img.onload = res; img.onerror = res; });
     img.src = rd.result;
     peepImg = img;
     setBorder();                          // peep mode: black border, 37% image, bold dark lines
