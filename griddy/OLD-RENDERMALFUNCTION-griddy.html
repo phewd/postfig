@@ -1,0 +1,1350 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>$griddy</title>
+<style>
+:root{
+  --bg:#0c0e11;
+  --amber:#ffab2e;
+  --line:rgba(150,170,190,.08);
+  --frame:#7a1a1a;
+  --btn:#15181d;
+  --btn-edge:#2a2f37;
+  /* Geometry: --rows / --cols are rewritten by syncLayoutVars() so the
+     cell fit math follows the live grid shape. Defaults are 12 x 24.
+     iOS anti auto-zoom: cell floored at 20px so glyph font never dips
+     under the ~16px threshold that makes iOS Safari zoom the page.
+     dvh (with vh fallback) tracks the mobile URL bar honestly. */
+  --rows:24;
+  --cols:12;
+  --cell:max(20px, min(28px,
+    calc((100vh - 220px) / var(--rows)),
+    calc((100vw - 40px) / var(--cols))));
+  --cell:max(20px, min(28px,
+    calc((100dvh - 220px) / var(--rows)),
+    calc((100vw - 40px) / var(--cols))));
+}
+/* 'fits' size steps — on body so the control panel shrinks with the grid */
+body.sz1{--cell:24px}
+body.sz2{--cell:21px}
+
+*{box-sizing:border-box;margin:0;padding:0}
+html{height:100%}
+body{
+  /* scrollable page instead of a clipped center: landscape phones can
+     reach every row; min-height lets the stage grow past the viewport */
+  min-height:100vh;
+  min-height:100dvh;
+  overflow:auto;
+  background:var(--bg);
+  font-family:"Cascadia Code","Cascadia Mono","Consolas","Menlo","Liberation Mono",monospace;
+  display:flex;align-items:center;justify-content:center;
+}
+.stage{display:flex;flex-direction:column;align-items:center;gap:12px;padding:10px 0}
+
+.frame{
+  position:relative;
+  border:2px solid var(--frame);
+  outline:0 solid transparent;
+  transition:border-color .25s ease;
+}
+.frame.radiate{animation:glowCycle 4s ease-in-out infinite}
+@keyframes glowCycle{
+  0%,100%{outline-offset:2px;outline-color:rgba(24,210,175,.35)}
+  50%{outline-offset:14px;outline-color:rgba(24,210,175,.1)}
+}
+
+/* ---- border states of the pattern engine ----
+   order matters: peeped is the baseline when an image is present,
+   match / armed override it while a candidate or armed term is live. */
+.frame.peeped{border-color:#000}                          /* image sitting behind the grid */
+.frame.match{border-color:#27ae60}                        /* '$' seen, valid prefix in progress */
+.frame.armed{                                             /* full keyword matched: awaiting Enter */
+  border-color:#8b6cff;
+  animation:armGlow 2.2s ease-in-out infinite;
+}
+@keyframes armGlow{
+  0%,100%{box-shadow:0 0 14px 2px rgba(139,108,255,.20),0 0 34px 10px rgba(139,108,255,.08)}
+  50%{box-shadow:0 0 26px 6px rgba(160,128,255,.36),0 0 68px 26px rgba(139,108,255,.16)}
+}
+
+/* ---- image behind the grid (the grid is a window) ---- */
+.bgLayer{
+  position:absolute;inset:0;
+  background:center / cover no-repeat;
+  opacity:.5;
+  pointer-events:none;
+  transition:opacity .25s ease;
+}
+.frame.peeped .bgLayer{opacity:.37}
+.frame.peeped.bare .bgLayer{opacity:0}
+
+/* ---- grid: passive cell divs (Tier 2 hidden-input architecture) ---- */
+.gridsWrap{display:flex;overflow-x:auto;max-width:calc(100vw - 24px);padding-bottom:2px;position:relative}
+.grids{display:flex;margin:0 auto}
+.grid{
+  display:grid;
+  grid-auto-rows:var(--cell);
+  border-left:1px solid var(--line);
+  border-top:1px solid var(--line);
+  touch-action:manipulation;
+  -webkit-tap-highlight-color:transparent;
+}
+.grid .cell{
+  width:var(--cell);height:var(--cell);
+  background:transparent;border:none;
+  border-right:1px solid var(--line);
+  border-bottom:1px solid var(--line);
+  /* live glyph colour: --glyph is the current single colour, default amber.
+     Gradients and alternating rows override this per cell with an inline style. */
+  color:var(--glyph, var(--amber));
+  font:calc(var(--cell) * 0.79)/var(--cell)
+    "Cascadia Code","Cascadia Mono","Consolas","Menlo","Liberation Mono",monospace;
+  text-align:center;
+  display:flex;align-items:center;justify-content:center;
+  padding:0 0 calc(var(--cell) * 0.06) 0;
+  user-select:none;cursor:default;
+}
+.frame.peeped .grid{
+  border-left:2px solid rgba(5,8,12,.85);
+  border-top:2px solid rgba(5,8,12,.85);
+}
+.frame.peeped .grid .cell{
+  border-right:2px solid rgba(5,8,12,.85);
+  border-bottom:2px solid rgba(5,8,12,.85);
+  /* amber glyphs over a photo: heavier dark halo lifts them off bright areas */
+  text-shadow:
+    0 0 3px rgba(0,0,0,1),
+    0 0 7px rgba(0,0,0,1),
+    0 1px 3px rgba(0,0,0,.98),
+    0 0 14px rgba(0,0,0,.85),
+    0 0 22px rgba(0,0,0,.65);
+}
+/* '$glow': a STRONG cream outline (tight, four-direction, no blur) plus a
+   FAINT cream bloom. Replaces the shadow in EVERY mode.
+   Must come after the peeped rule so it wins on equal specificity. */
+.frame.glowtext .grid .cell{
+  text-shadow:
+     1px  1px 0 rgba(232,216,183,.60),
+    -1px  1px 0 rgba(232,216,183,.60),
+     1px -1px 0 rgba(232,216,183,.60),
+    -1px -1px 0 rgba(232,216,183,.60),
+     0    0   1px rgba(232,216,183,.57),
+     0    0  12px rgba(232,216,183,.28);   /* bloom: unchanged */
+}
+.frame.nolines .grid{border-left-color:transparent;border-top-color:transparent}
+.frame.nolines .grid .cell{border-right-color:transparent;border-bottom-color:transparent}
+.grid .cell.glow{animation:cellGlow 120ms ease-out}
+@keyframes cellGlow{
+  0%{
+    box-shadow:inset 0 0 0 1px color-mix(in srgb, var(--frame) 75%, transparent);
+    text-shadow:0 0 8px color-mix(in srgb, var(--frame) 85%, transparent);
+  }
+  100%{
+    box-shadow:inset 0 0 0 1px transparent;
+    text-shadow:0 0 8px transparent;
+  }
+}
+
+.grid .cell.cur{position:relative;z-index:2}
+.grid .cell.cur::after{
+  content:"";
+  position:absolute;
+  inset:calc(var(--cell) * 0.10);
+  pointer-events:none;
+  --cx:var(--frame);
+  --ct:1px;
+  background:
+    linear-gradient(var(--cx),var(--cx)) center / var(--ct) 100% no-repeat,
+    linear-gradient(var(--cx),var(--cx)) center / 100% var(--ct) no-repeat;
+}
+
+#cap{
+  position:fixed;top:0;left:0;
+  width:1px;height:1px;
+  opacity:0;border:none;padding:0;margin:0;
+  background:transparent;color:transparent;caret-color:transparent;
+  font-size:16px;z-index:-1;
+}
+
+.panels{display:flex;flex-direction:column;align-items:center;gap:10px;width:calc(var(--cell) * 12)}
+.row{display:flex;gap:8px;width:100%}
+.row button{flex:1}
+button{
+  font-family:inherit;font-size:12px;letter-spacing:2px;
+  background:var(--btn);color:#c9ced6;
+  border:1px solid var(--btn-edge);
+  padding:6px 4px;cursor:pointer;white-space:nowrap;
+}
+button:hover{background:#1d2229;border-color:#3a414b}
+#loader{display:none;flex-direction:column;gap:8px;align-items:center}
+#loader.show{display:flex}
+#paste{
+  width:min(300px,80vw);height:130px;resize:vertical;
+  background:#111417;color:#c9ced6;border:1px solid var(--btn-edge);
+  font-family:inherit;font-size:13px;padding:8px;outline:none;
+}
+</style>
+</head>
+<body>
+<div class="stage">
+  <div class="frame radiate" id="frame">
+    <div class="bgLayer" id="bgLayer"></div>
+    <div class="gridsWrap"><div class="grids" id="grids"></div></div>
+  </div>
+  <div class="panels">
+    <div class="row">
+      <button id="copyBtn">copy</button>
+      <button id="clearBtn">clear</button>
+      <button id="loadBtn">load</button>
+    </div>
+    <div id="loader">
+      <textarea id="paste" placeholder="Paste text here. Lines fill the grid, 12 chars per row."></textarea>
+      <button id="submitLoad" style="width:120px">submit</button>
+    </div>
+  </div>
+</div>
+<input type="file" id="fileIn" accept="image/*" hidden>
+<input type="text" id="cap" autocomplete="off" autocapitalize="off"
+       autocorrect="off" spellcheck="false" aria-label="grid capture input">
+<script>
+'use strict';
+// ================= grid geometry (dynamic) =================
+const DEFAULT_COLS = 12, DEFAULT_ROWS = 24;
+let cols  = DEFAULT_COLS;
+let rows  = DEFAULT_ROWS;
+let total = cols * rows;
+
+const MAX_COLS = 72, MAX_ROWS = 24;         // hard bounds for restored states
+
+const gridsEl  = document.getElementById('grids');
+const loader   = document.getElementById('loader');
+const paste    = document.getElementById('paste');
+const frame    = document.getElementById('frame');
+const bgLayer  = document.getElementById('bgLayer');
+const fileIn   = document.getElementById('fileIn');
+const cap      = document.getElementById('cap');
+const panelsEl = document.querySelector('.panels');
+let gridEl     = null;                      // the built .grid element
+
+// ================= cell registry =================
+let cells = [];
+let vals  = [];
+let cursorIdx = 0;
+
+const rowOf = i => Math.floor(i / cols);
+const colOf = i => i % cols;
+
+function setVal(i, ch) {
+  vals[i] = ch ? ch[0] : '';
+  if (cells[i]) cells[i].textContent = vals[i];
+}
+
+function setCursor(i) {
+  if (i < 0 || i >= cells.length) return;
+  if (cells[cursorIdx]) cells[cursorIdx].classList.remove('cur');
+  cursorIdx = i;
+  cells[i].classList.add('cur');
+  cells[i].scrollIntoView({ block: 'nearest', inline: 'nearest' });
+}
+
+function engageGrid(i) {
+  setCursor(i);
+  cap.focus();
+}
+
+function resetToOrigin(){ engageGrid(0); }
+
+// ================= palette =================
+// single source of truth for colour and its keyword handle (19 entries)
+const PALETTE = {
+  r:{name:'griddy red',   hex:'#7a1a1a'},  u:{name:'soft blue',     hex:'#6b9bb0'},
+  g:{name:'deep green',   hex:'#555832'},  o:{name:'warm orange',   hex:'#BB7125'},
+  p:{name:'purple',       hex:'#8C4C62'},  m:{name:'salmon',        hex:'#DA525D'},
+  d:{name:'dark grey',    hex:'#2b2b2b'},  w:{name:'white',         hex:'#F4EEE0'},
+  n:{name:'vibe green',   hex:'#B4CDC2'},  y:{name:'naples yellow', hex:'#FBE6A0'},
+  h:{name:'vibe pink',    hex:'#F27291'},  t:{name:'teal',          hex:'#00978D'},
+  a:{name:'aqua',         hex:'#00B49B'},  v:{name:'vermillion',    hex:'#d8453a'},
+  c:{name:'cream',        hex:'#e8d8b7'},  b:{name:'brown',         hex:'#6B3E26'},
+  s:{name:'strong blue',  hex:'#064F6E'},  l:{name:'lowkey red',    hex:'#C55347'},
+  k:{name:'black',        hex:'#1C1C1C'}
+};
+const COLOR_KEYS = Object.keys(PALETTE);
+
+// paint state: what the glyphs are coloured with right now
+//   mode 'default' -> amber (#ffab2e, the CSS fallback)
+//   mode 'solid'   -> one palette key
+//   mode 'grad'    -> palette key a at row 0, key b at last row, linear RGB
+//   mode 'alt'     -> palette key a on even rows, key b on odd rows
+const PAINT_DEFAULT = { mode: 'default', a: null, b: null };
+let paint = { ...PAINT_DEFAULT };
+
+// shadow state: 'default' (dark peep halo only) | 'glow' (cream outline + faint glow)
+let shadowMode = 'default';
+function applyShadow() {
+  frame.classList.toggle('glowtext', shadowMode === 'glow');
+}
+
+function hexToRgb(hex) {
+  const h = hex.replace('#', '');
+  const n = parseInt(h.length === 3
+    ? h.split('').map(c => c + c).join('')
+    : h, 16);
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+}
+function rgbToCss([r, g, b]) { return `rgb(${r},${g},${b})`; }
+function mixRgb(a, b, t) {
+  return [
+    Math.round(a[0] + (b[0] - a[0]) * t),
+    Math.round(a[1] + (b[1] - a[1]) * t),
+    Math.round(a[2] + (b[2] - a[2]) * t)
+  ];
+}
+// colour of gradient row r out of rowsCount (0 -> first colour, last -> second)
+function gradientRowCss(r, rowsCount, aKey, bKey) {
+  const t = rowsCount > 1 ? r / (rowsCount - 1) : 0;
+  return rgbToCss(mixRgb(hexToRgb(PALETTE[aKey].hex), hexToRgb(PALETTE[bKey].hex), t));
+}
+
+// push the current paint state onto the DOM.
+function applyPaint() {
+  const root = document.documentElement;
+  for (let i = 0; i < cells.length; i++) {
+    if (cells[i] && cells[i].style.color) cells[i].style.color = '';
+  }
+  if (paint.mode === 'solid' && PALETTE[paint.a]) {
+    root.style.setProperty('--glyph', PALETTE[paint.a].hex);
+    return;
+  }
+  root.style.removeProperty('--glyph');
+  if (paint.mode === 'grad' && PALETTE[paint.a] && PALETTE[paint.b]) {
+    for (let r = 0; r < rows; r++) {
+      const css = gradientRowCss(r, rows, paint.a, paint.b);
+      for (let c = 0; c < cols; c++) {
+        const cell = cells[r * cols + c];
+        if (cell) cell.style.color = css;
+      }
+    }
+    return;
+  }
+  if (paint.mode === 'alt' && PALETTE[paint.a] && PALETTE[paint.b]) {
+    for (let r = 0; r < rows; r++) {
+      const css = PALETTE[(r % 2 === 0) ? paint.a : paint.b].hex;
+      for (let c = 0; c < cols; c++) {
+        const cell = cells[r * cols + c];
+        if (cell) cell.style.color = css;
+      }
+    }
+  }
+}
+
+// colour for a glyph at cell index i — shared by DOM paint and canvas render
+function glyphCssAt(i) {
+  if (paint.mode === 'grad' && PALETTE[paint.a] && PALETTE[paint.b]) {
+    return gradientRowCss(rowOf(i), rows, paint.a, paint.b);
+  }
+  if (paint.mode === 'alt' && PALETTE[paint.a] && PALETTE[paint.b]) {
+    return PALETTE[(rowOf(i) % 2 === 0) ? paint.a : paint.b].hex;
+  }
+  if (paint.mode === 'solid' && PALETTE[paint.a]) return PALETTE[paint.a].hex;
+  return '#ffab2e';                               // default amber
+}
+
+function setSolid(key) {
+  if (!PALETTE[key]) return;
+  paint = { mode: 'solid', a: key, b: null };
+  applyPaint();
+}
+function setGradient(aKey, bKey) {
+  if (!PALETTE[aKey] || !PALETTE[bKey] || aKey === bKey) return;
+  paint = { mode: 'grad', a: aKey, b: bKey };
+  applyPaint();
+}
+function setAlternating(aKey, bKey) {
+  if (!PALETTE[aKey] || !PALETTE[bKey] || aKey === bKey) return;
+  paint = { mode: 'alt', a: aKey, b: bKey };
+  applyPaint();
+}
+function resetPaint() {
+  paint = { ...PAINT_DEFAULT };
+  applyPaint();
+}
+
+// ================= build / rebuild grid =================
+function renderGrid({ cols: newCols = cols, rows: newRows = rows, preserve = false } = {}) {
+  const oldCols = cols, oldRows = rows, oldVals = vals;
+
+  cols  = Math.max(1, newCols | 0);
+  rows  = Math.max(1, newRows | 0);
+  total = cols * rows;
+
+  engine.reset();
+
+  gridsEl.innerHTML = '';
+  cells = [];
+  vals  = new Array(total).fill('');
+
+  gridEl = document.createElement('div');
+  gridEl.className = 'grid';
+  gridEl.style.gridTemplateColumns = `repeat(${cols}, var(--cell))`;
+  for (let i = 0; i < total; i++) {
+    const cell = document.createElement('div');
+    cell.className = 'cell';
+    gridEl.appendChild(cell);
+    cells.push(cell);
+  }
+  gridsEl.appendChild(gridEl);
+
+  if (preserve) {
+    const rmax = Math.min(oldRows, rows);
+    const cmax = Math.min(oldCols, cols);
+    for (let r = 0; r < rmax; r++) {
+      for (let c = 0; c < cmax; c++) {
+        const v = oldVals[r * oldCols + c];
+        if (v) setVal(r * cols + c, v);
+      }
+    }
+  }
+
+  if (cursorIdx < 0 || cursorIdx >= total) cursorIdx = 0;
+  if (cells[cursorIdx]) cells[cursorIdx].classList.add('cur');
+
+  syncLayoutVars();
+  applyPaint();                             // re-derive colours for the new shape
+}
+
+function syncLayoutVars() {
+  const root = document.documentElement;
+  root.style.setProperty('--rows', String(rows));
+  root.style.setProperty('--cols', String(cols));
+  if (panelsEl) panelsEl.style.width = `calc(var(--cell) * ${Math.min(cols, DEFAULT_COLS)})`;
+}
+
+// =====================================================================
+// PATTERN-TRIGGER ENGINE — longest-match-wins, armed persistence
+//
+// States: idle | matching | armed.
+//   matching : '$' seen, a valid prefix is being typed in consecutive cells
+//   armed    : a whole keyword is on the grid, waiting for Enter
+//
+// Rules (as confirmed):
+//   - a deeper valid character extends the walk and re-arms to the longer word
+//   - a dead-end character fully disarms (Backspace can resurrect)
+//   - while armed, input landing OUTSIDE the expected continuation cell is
+//     ordinary typing: the term stays armed
+//   - Enter on an armed term runs consume() (empties the span, parks the
+//     cursor at the '$' home cell) and THEN the effect handler
+// =====================================================================
+const mkNode = () => ({ children: new Map(), handler: null });
+
+class PatternEngine {
+  constructor(trigger, hooks = {}, reader = null) {
+    this.trigger = trigger;
+    this.hooks = hooks;
+    this.reader = reader;
+    this.root = mkNode();
+    this.registered = new Map();
+    this.maxWordLen = 0;
+    this._idle();
+  }
+
+  register(word, handler) {
+    let n = this.root;
+    for (const ch of word) {
+      if (!n.children.has(ch)) n.children.set(ch, mkNode());
+      n = n.children.get(ch);
+    }
+    n.handler = handler;
+    this.registered.set(word, handler);
+    if (word.length > this.maxWordLen) this.maxWordLen = word.length;
+  }
+
+  _idle() {
+    this.state   = 'idle';
+    this.node    = null;
+    this.path    = [];
+    this.start   = -1;
+    this.end     = -1;
+    this.expected= -1;
+    this.handler = null;
+  }
+
+  get isArmed() { return this.state === 'armed'; }
+
+  reset() {
+    const wasLive = this.state !== 'idle';
+    this._idle();
+    if (wasLive && this.hooks.onDisarm) this.hooks.onDisarm();
+  }
+
+  feed(index, ch) {
+    if (!ch) return this.erase(index);
+
+    // a fresh '$' always restarts a capture, from any state
+    if (ch === this.trigger) return this._begin(index);
+
+    if (this.state === 'idle') return;
+
+    // ARMED PERSISTENCE: while armed, a character that lands anywhere other
+    // than the expected continuation cell is just normal typing.
+    if (this.state === 'armed' && index !== this.expected) return;
+
+    // keyword letters must land in the immediately consecutive cell
+    if (index !== this.expected) return this._abort();
+
+    const next = this.node.children.get(ch);
+    if (!next) return this._abort();           // dead end: full disarm
+
+    this.node = next;
+    this.path.push(next);
+    this.end = index;
+    this.expected = index + 1;
+
+    if (next.handler) {                        // longer word reached: re-arm
+      this.state = 'armed';
+      this.handler = next.handler;
+      if (this.hooks.onArm) this.hooks.onArm();
+    } else {
+      this.state = 'matching';
+      this.handler = null;
+      if (this.hooks.onMatch) this.hooks.onMatch();
+    }
+  }
+
+  erase(index) {
+    if (this.start >= 0 && index >= this.start && index <= this.end) {
+      if (index === this.start) { this._abort(); return; }   // the '$' died
+      const kept = index - this.start - 1;                   // surviving letters
+      this.path.length = kept;
+      this.node = kept ? this.path[kept - 1] : this.root;
+      this.end = index - 1;
+      this.expected = index;
+      this.handler = null;
+      if (kept > 0 && this.node.handler) {
+        this.state = 'armed';
+        this.handler = this.node.handler;
+        if (this.hooks.onArm) this.hooks.onArm();
+      } else {
+        this.state = 'matching';
+        if (this.hooks.onMatch) this.hooks.onMatch();
+      }
+      return;
+    }
+    this.tryResurrect(index);
+  }
+
+  // deviation forgiveness: re-read cells behind the erased one
+  tryResurrect(index) {
+    if (this.state !== 'idle' || !this.reader || !this.maxWordLen) return;
+
+    let str = '';
+    let i = index - 1;
+    while (i >= 0 && str.length <= this.maxWordLen) {
+      const ch = this.reader(i);
+      if (!ch) return;
+      str = ch + str;
+      if (ch === this.trigger) break;
+      i--;
+    }
+    if (i < 0 || str[0] !== this.trigger) return;
+
+    let n = this.root;
+    const p = [];
+    for (let k = 1; k < str.length; k++) {
+      const nx = n.children.get(str[k]);
+      if (!nx) return;
+      n = nx; p.push(nx);
+    }
+
+    this.start = i;
+    this.end = index - 1;
+    this.expected = index;
+    this.node = n;
+    this.path = p;
+
+    if (n.handler) {
+      this.state = 'armed';
+      this.handler = n.handler;
+      if (this.hooks.onArm) this.hooks.onArm();
+    } else {
+      this.state = 'matching';
+      this.handler = null;
+      if (this.hooks.onMatch) this.hooks.onMatch();
+    }
+  }
+
+  _begin(index) {
+    this.state = 'matching';
+    this.node = this.root;
+    this.path = [];
+    this.start = index;
+    this.end = index;
+    this.expected = index + 1;
+    this.handler = null;
+    if (this.hooks.onMatch) this.hooks.onMatch();
+  }
+
+  _abort() {
+    const was = this.state;
+    this._idle();
+    if (was !== 'idle' && this.hooks.onDisarm) this.hooks.onDisarm();
+  }
+
+  // Enter on an armed term: consume FIRST, then fire the effect
+  activate() {
+    if (this.state !== 'armed') return false;
+    const a = this.start, b = this.end, h = this.handler;
+    this._idle();
+    if (this.hooks.onDisarm) this.hooks.onDisarm();
+    if (this.hooks.consume) this.hooks.consume(a, b);   // empties span + parks cursor
+    h();                                                // ...then the effect fires
+    return true;
+  }
+}
+
+// ================= echo / flourish chores =================
+let choreRun = 0;
+let choreBusy = false;
+let choreTimer = null;
+
+function cancelChore() {
+  choreRun++;
+  if (choreTimer) { clearTimeout(choreTimer); choreTimer = null; }
+  choreBusy = false;
+}
+
+function choreSleep(ms, runId) {
+  return new Promise(res => {
+    choreTimer = setTimeout(() => { choreTimer = null; res(); }, ms);
+  }).then(() => runId === choreRun);
+}
+
+function glowCell(i) {
+  const cell = cells[i];
+  if (!cell) return;
+  cell.classList.remove('glow');
+  void cell.offsetWidth;
+  cell.classList.add('glow');
+}
+
+async function echoSpan(a, b, text, { perCell = 60, hold = 300 } = {}) {
+  cancelChore();
+  const runId = choreRun;
+  choreBusy = true;
+  const chars = Array.from(text);
+  const n = Math.min(chars.length, b - a + 1);
+
+  for (let k = 0; k < n; k++) {
+    const i = a + k;
+    if (i < 0 || i >= total) continue;
+    setVal(i, chars[k]);
+    glowCell(i);
+    if (!await choreSleep(perCell, runId)) return;
+  }
+  if (!await choreSleep(hold, runId)) return;
+
+  for (let k = 0; k < n; k++) {
+    const i = a + k;
+    if (i < 0 || i >= total) continue;
+    setVal(i, '');
+    glowCell(i);
+    if (!await choreSleep(perCell, runId)) return;
+  }
+  choreBusy = false;
+}
+
+async function animatePattern(indices, { perCell = 55, hold = 350 } = {}) {
+  cancelChore();
+  const runId = choreRun;
+  choreBusy = true;
+
+  for (const i of indices) {
+    if (i < 0 || i >= total) continue;
+    setVal(i, engine.trigger);
+    glowCell(i);
+    if (!await choreSleep(perCell, runId)) return;
+  }
+  if (!await choreSleep(hold, runId)) return;
+
+  for (const i of indices) {
+    if (i < 0 || i >= total) continue;
+    setVal(i, '');
+    glowCell(i);
+    if (!await choreSleep(perCell, runId)) return;
+  }
+  choreBusy = false;
+}
+
+// ================= background image plumbing =================
+let imageActive = false;
+let bareTimer   = null;
+let peepImg     = null;
+
+function setBorder(state) {
+  frame.classList.toggle('peeped', imageActive);
+  frame.classList.toggle('match', state === 'matching');
+  frame.classList.toggle('armed',  state === 'armed');
+}
+
+const setImage = url => { bgLayer.style.backgroundImage = url ? `url("${url}")` : ''; };
+
+// ================= engine instance + keyword effects =================
+const engine = new PatternEngine('$', {
+  onMatch()  { setBorder('matching'); },
+  onArm()    { setBorder('armed');    },
+  onDisarm() { setBorder(); },
+  // empties the span, then parks the cursor at the '$' home cell
+  consume(a, b) {
+    for (let i = a; i <= b; i++) setVal(i, '');
+    setCursor(a);
+  }
+}, i => vals[i]);
+
+// ---- keyword descriptions (single source of truth for $help) ----
+const KEYWORD_DOCS = [
+  ['peep',  'open the system upload prompt; chosen image sits behind the grid (display only), replacing any previous image. grid border turns black'],
+  ['yeet',  'discard the image data and return the grid to its usual presentation. grid border returns to default'],
+  ['bare',  'momentarily hide the image for 2.5 seconds, letting the dark page background show in the grid. no effect if not peeped'],
+  ['hide',  'hide grid lines in all modes'],
+  ['show',  'show grid lines in all modes'],
+  ['glow',  'replace the glyph shadow with a strong cream outline plus a faint cream glow (#e8d8b7), in every mode'],
+  ['wolg',  'restore the default shadow (dark halo in peep mode, none otherwise)'],
+  ['snap',  'snapshot the current state of the grid and save it as a PNG image file'],
+  ['yank',  'snapshot the current state of the grid and copy it to the clipboard as an image (falls back to saving a file)'],
+  ['share', 'snapshot the grid and hand it to the native OS share sheet (save to photos, messages, apps); falls back to saving a file where the share sheet is unavailable'],
+  ['fits',  'cycle cell size: comfortable, cozy, compact; safe on mobile either way'],
+  ['keep',  'save the grid text and shape to this device; restored automatically the next time the page opens'],
+  ['beam',  'encode the grid text and shape into the page address as a shareable link; opening the link rebuilds the grid (the image does not travel)'],
+  ['resile', 'clear saved persistence on this device (localStorage and any beam hash in the address bar) and revert glyph colour to default amber'],
+  ['half',  'reduce the grid to 12 rows, destroying rows below 12; echoes #cute where $half was typed (or #nope if the grid already has 12 rows)'],
+  ['back',  'restore the 24-row grid from a 12-row one, writing a pattern of $ glyphs into the new rows and then clearing them; no effect if already 24 rows'],
+  ['&1',    'shrink the grid back to 12 columns, destroying cells beyond column 12; no effect if already 12 columns'],
+  ['&2',    'expand an original 12-column grid to 24 columns; if the grid is not 12 columns wide, echoes #no instead'],
+  ['&3',    'expand an original 12-column grid to 36 columns; if the grid is not 12 columns wide, echoes #no instead'],
+  ['&4',    'expand an original 12-column grid to 48 columns; if the grid is not 12 columns wide, echoes #no instead'],
+  ['&5',    'expand an original 12-column grid to 60 columns; if the grid is not 12 columns wide, echoes #no instead'],
+  ['&6',    'expand an original 12-column grid to 72 columns; if the grid is not 12 columns wide, echoes #no instead'],
+  ['colors', COLOR_KEYS.map(k => `$${k} = ${PALETTE[k].name}`).join(', ') + ' — set a solid glyph colour'],
+  ['zXY',   '$z + two different colour letters (e.g. $zuh) renders a top-to-bottom gradient from the first colour to the second. same-letter pairs are not valid'],
+  ['xXY',   '$x + two different colour letters (e.g. $xuh) alternates glyph colour by row: first colour on row 1, second on row 2, and so on down the grid. same-letter pairs are not valid'],
+  ['help',  'copy to the clipboard this list of available keywords and their functions']
+];
+
+engine.register('peep', () => {
+  frame.classList.remove('bare');
+  clearTimeout(bareTimer);
+  bareTimer = null;
+  fileIn.click();
+});
+engine.register('yeet', () => {
+  imageActive = false;
+  peepImg = null;
+  setImage('');
+  frame.classList.remove('bare');
+  clearTimeout(bareTimer);
+  bareTimer = null;
+  setBorder();
+});
+engine.register('bare', () => {
+  if (!imageActive) return;
+  clearTimeout(bareTimer);
+  frame.classList.add('bare');
+  bareTimer = setTimeout(() => {
+    frame.classList.remove('bare');
+    bareTimer = null;
+  }, 2500);
+});
+engine.register('hide', () => { frame.classList.add('nolines'); });
+engine.register('show', () => { frame.classList.remove('nolines'); });
+
+// ---- $glow / $wolg (glyph shadow style) ----
+engine.register('glow', () => { shadowMode = 'glow';    applyShadow(); });
+engine.register('wolg', () => { shadowMode = 'default'; applyShadow(); });
+
+// ---- $half / $back ----
+const BACK_PATTERN = [
+  [14, [9]],
+  [15, [1,3,5,6,8,9,10]],
+  [16, [1,3,5,8]],
+  [17, [1,2,3,5,6,8,9,10]],
+  [18, [2,5,10]],
+  [19, [2,5,8,10]],
+  [20, [2,5,6,8,9,10]],
+  [21, [9]]
+];
+
+engine.register('half', () => {
+  const home = cursorIdx;
+  if (rows === 12) {
+    echoSpan(home, home + 4, '#nope');
+    return;
+  }
+  renderGrid({ rows: 12, preserve: true });
+  setCursor(home);
+  echoSpan(home, home + 4, '#cute');
+});
+
+engine.register('back', () => {
+  if (rows !== 12) return;
+  renderGrid({ rows: 24, preserve: true });
+  const indices = [];
+  for (const [r, colsList] of BACK_PATTERN) {
+    for (const c of colsList) {
+      if (c < cols) indices.push(r * cols + c);
+    }
+  }
+  animatePattern(indices);
+});
+
+// ---- $&1 .. $&6 ----
+const COL_EXPANSIONS = { '2': 24, '3': 36, '4': 48, '5': 60, '6': 72 };
+
+function expandColsTo(targetCols) {
+  const home = cursorIdx;
+  if (cols !== DEFAULT_COLS) {
+    echoSpan(home, home + 2, '#no');
+    return;
+  }
+  renderGrid({ cols: targetCols, preserve: true });
+  setCursor(home);
+}
+
+for (const [key, targetCols] of Object.entries(COL_EXPANSIONS)) {
+  engine.register('&' + key, () => expandColsTo(targetCols));
+}
+
+engine.register('&1', () => {
+  if (cols === DEFAULT_COLS) return;
+  renderGrid({ cols: DEFAULT_COLS, preserve: true });
+  setCursor(Math.min(cursorIdx, total - 1));
+});
+
+// ---- solid colour keywords ($r .. $k) ----
+for (const key of COLOR_KEYS) {
+  engine.register(key, () => setSolid(key));
+}
+
+// ---- gradient keywords ($zXY, X !== Y) ----
+for (const a of COLOR_KEYS) {
+  for (const b of COLOR_KEYS) {
+    if (a === b) continue;
+    engine.register('z' + a + b, () => setGradient(a, b));
+  }
+}
+
+// ---- alternating-row keywords ($xXY, X !== Y) ----
+for (const a of COLOR_KEYS) {
+  for (const b of COLOR_KEYS) {
+    if (a === b) continue;
+    engine.register('x' + a + b, () => setAlternating(a, b));
+  }
+}
+
+// ---- persistence constants (declared before any handler can read them) ----
+const KEEP_KEY = 'griddy.keep.v1';
+const BEAM_TAG = 'g=';
+const SHAPE_RE = /^(\d{1,3})x(\d{1,3}):/;
+
+// ---- $resile: wipe saved persistence, strip beam hash, default amber ----
+engine.register('resile', () => {
+  try { localStorage.removeItem(KEEP_KEY); } catch (err) {}
+  if (location.hash.startsWith('#' + BEAM_TAG)) {
+    try { history.replaceState(null, '', location.pathname + location.search); }
+    catch (err) { location.hash = ''; }
+  }
+  resetPaint();
+});
+
+// ---- snapshot keywords ----
+engine.register('snap', async () => {
+  const blob = await renderGridBlob();
+  if (blob) downloadBlob(blob, snapName());
+});
+
+engine.register('yank', async () => {
+  const blobP = renderGridBlob();
+  if (navigator.clipboard && window.ClipboardItem) {
+    try {
+      await navigator.clipboard.write([
+        new ClipboardItem({ 'image/png': blobP })
+      ]);
+      return;
+    } catch (err) { /* fall through */ }
+  }
+  const blob = await blobP;
+  if (blob) downloadBlob(blob, snapName());
+});
+
+engine.register('share', () => {
+  const cv = renderGridCanvas();
+  const file = dataURLtoFile(cv.toDataURL('image/png'), snapName());
+  if (navigator.canShare && navigator.canShare({ files: [file] })) {
+    navigator.share({ files: [file] }).catch(() => {});
+  } else {
+    dataURLtoBlobAsync(cv, blob => blob && downloadBlob(blob, snapName()));
+  }
+});
+
+const FIT_STEPS = ['', 'sz1', 'sz2'];
+let fitStep = 0;
+engine.register('fits', () => {
+  fitStep = (fitStep + 1) % FIT_STEPS.length;
+  document.body.classList.remove('sz1', 'sz2');
+  if (FIT_STEPS[fitStep]) document.body.classList.add(FIT_STEPS[fitStep]);
+});
+
+// ---- persistence: $keep / $beam carry shape ----
+function encodeState() {
+  return `${cols}x${rows}:${gridText()}`;
+}
+
+function decodeState(raw) {
+  const m = SHAPE_RE.exec(raw);
+  if (!m) return { cols: DEFAULT_COLS, rows: DEFAULT_ROWS, text: raw };
+  return {
+    cols: Math.min(MAX_COLS, Math.max(1, parseInt(m[1], 10))),
+    rows: Math.min(MAX_ROWS, Math.max(1, parseInt(m[2], 10))),
+    text: raw.slice(m[0].length)
+  };
+}
+
+engine.register('keep', () => {
+  try { localStorage.setItem(KEEP_KEY, encodeState()); } catch (err) {}
+});
+
+engine.register('beam', () => {
+  location.hash = BEAM_TAG + encodeURIComponent(encodeState());
+});
+
+engine.register('help', async () => {
+  const lines = KEYWORD_DOCS.map(([w, d]) => `$${w} - ${d}`);
+  const dateStr = new Date().toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' });
+  const text = lines.join('\n\n') +
+    `\n\nOh, my Glob. Like that's all of the fancy words as of ${dateStr}.`;
+  try {
+    await navigator.clipboard.writeText(text);
+  } catch (err) {
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.style.cssText = 'position:fixed;opacity:0';
+    document.body.appendChild(ta);
+    ta.select();
+    try { document.execCommand('copy'); } catch (e2) {}
+    ta.remove();
+  }
+});
+
+fileIn.addEventListener('change', () => {
+  const f = fileIn.files && fileIn.files[0];
+  fileIn.value = '';
+  if (!f) return;
+  const rd = new FileReader();
+  rd.onload = () => {
+    imageActive = true;
+    setImage(rd.result);
+    const img = new Image();
+    img.src = rd.result;
+    peepImg = img;
+    setBorder();
+    hideDemo();
+  };
+  rd.readAsDataURL(f);
+});
+fileIn.addEventListener('cancel', setBorder);
+
+// ================= snapshot renderer =================
+const SNAP_CELL  = 28;
+const SNAP_SCALE = 2;
+
+function renderGridCanvas() {
+  const S = SNAP_CELL * SNAP_SCALE;
+  const W = cols * S, H = rows * S;
+  const cv = document.createElement('canvas');
+  cv.width = W; cv.height = H;
+  const ctx = cv.getContext('2d');
+
+  ctx.fillStyle = '#0c0e11';
+  ctx.fillRect(0, 0, W, H);
+
+  const peeped   = frame.classList.contains('peeped');
+  const bare     = frame.classList.contains('bare');
+  const nolines  = frame.classList.contains('nolines');
+  const glowtext = frame.classList.contains('glowtext');
+
+  if (peeped && !bare && peepImg && peepImg.complete && peepImg.width) {
+    const ir = peepImg.width / peepImg.height, gr = W / H;
+    let dw, dh;
+    if (ir > gr) { dh = H; dw = H * ir; } else { dw = W; dh = W / ir; }
+    ctx.globalAlpha = 0.37;
+    ctx.drawImage(peepImg, (W - dw) / 2, (H - dh) / 2, dw, dh);
+    ctx.globalAlpha = 1;
+  }
+
+  if (!nolines) {
+    const lw   = peeped ? 2 * SNAP_SCALE : SNAP_SCALE;
+    const lcol = peeped ? 'rgba(5,8,12,.85)' : 'rgba(150,170,190,.08)';
+    ctx.strokeStyle = lcol;
+    ctx.lineWidth = lw;
+    ctx.beginPath();
+    for (let c = 0; c <= cols; c++) { ctx.moveTo(c * S, 0); ctx.lineTo(c * S, H); }
+    for (let r = 0; r <= rows; r++) { ctx.moveTo(0, r * S); ctx.lineTo(W, r * S); }
+    ctx.stroke();
+  }
+
+  const fs = S * 0.79;
+  ctx.font = fs + 'px "Cascadia Code","Cascadia Mono","Consolas","Menlo","Liberation Mono",monospace';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+
+  // glyph shadow: cream OUTLINE (stroked ring) + faint cream bloom when $glow
+  // is active; otherwise the heavier dark peep halo while an image sits behind.
+  const glowBlur = 6 * SNAP_SCALE;
+  if (glowtext) {
+    ctx.shadowColor = 'rgba(232,216,183,.28)';
+    ctx.shadowBlur  = glowBlur;
+    ctx.lineJoin    = 'round';
+    ctx.lineWidth   = 3 * SNAP_SCALE;
+    ctx.strokeStyle = 'rgba(232,216,183,.60)';   /* was .95 */
+  } else if (peeped) {
+    ctx.shadowColor = 'rgba(0,0,0,1)';
+    ctx.shadowBlur = 9 * SNAP_SCALE;
+  }
+
+  for (let i = 0; i < total; i++) {
+    if (!vals[i]) continue;
+    const x = (colOf(i) + 0.5) * S;
+    const y = (rowOf(i) + 0.5) * S + fs * 0.03;
+    if (glowtext) {
+      ctx.shadowBlur = glowBlur;                 // bloom rides the outline
+      ctx.strokeText(vals[i][0], x, y);
+      ctx.shadowBlur = 0;                        // crisp glyph fill on top
+    }
+    ctx.fillStyle = glyphCssAt(i);
+    ctx.fillText(vals[i][0], x, y);
+  }
+  ctx.shadowColor = 'transparent';
+  ctx.shadowBlur = 0;
+  return cv;
+}
+
+function renderGridBlob() {
+  return new Promise(res => renderGridCanvas().toBlob(res, 'image/png'));
+}
+
+function snapStamp() {
+  const d = new Date();
+  const p = n => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}_${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`;
+}
+const snapName = () => `grid_${snapStamp()}.png`;
+
+function downloadBlob(blob, name) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = name;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 5000);
+}
+
+function dataURLParts(dataURL) {
+  const comma = dataURL.indexOf(',');
+  const meta  = dataURL.slice(0, comma);
+  const mime  = meta.slice(meta.indexOf(':') + 1, meta.indexOf(';'));
+  const bin   = atob(dataURL.slice(comma + 1));
+  const buf   = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) buf[i] = bin.charCodeAt(i);
+  return { mime, buf };
+}
+function dataURLtoFile(dataURL, name) {
+  const { mime, buf } = dataURLParts(dataURL);
+  return new File([buf], name, { type: mime });
+}
+function dataURLtoBlobAsync(cv, cb) {
+  cv.toBlob(cb, 'image/png');
+}
+
+// ================= restore: beam link, then kept state =================
+function applyState(raw) {
+  const state = decodeState(raw);
+  if (state.cols !== cols || state.rows !== rows) {
+    renderGrid({ cols: state.cols, rows: state.rows, preserve: false });
+  }
+  fillGridFromText(state.text);
+}
+
+function fillGridFromText(text) {
+  const lines = text.split(/\r?\n/);
+  for (let r = 0; r < rows; r++) {
+    const chars = Array.from(lines[r] || '');
+    for (let c = 0; c < cols; c++)
+      setVal(r * cols + c, chars[c] || '');
+  }
+}
+
+function restorePersisted() {
+  if (location.hash.startsWith('#' + BEAM_TAG)) {
+    try { applyState(decodeURIComponent(location.hash.slice(BEAM_TAG.length + 1))); } catch (err) {}
+    return /\S/.test(gridText());
+  }
+  try {
+    const kept = localStorage.getItem(KEEP_KEY);
+    if (kept) {
+      applyState(kept);
+      return true;
+    }
+  } catch (err) {}
+  return false;
+}
+
+// ================= Tier 2 input core =================
+let composing = false;
+
+function commitChar(ch) {
+  if (ch === '\r' || ch === '\n') {
+    const r = rowOf(cursorIdx);
+    setCursor(r < rows - 1 ? (r + 1) * cols : 0);
+    return;
+  }
+  if (!ch) return;
+  setVal(cursorIdx, ch);
+  engine.feed(cursorIdx, ch);
+  setCursor((cursorIdx + 1) % total);
+}
+
+function drainCap() {
+  const text = cap.value;
+  if (!text) return;
+  cap.value = '';
+  for (const ch of Array.from(text)) commitChar(ch);
+}
+
+cap.addEventListener('compositionstart', () => { composing = true; });
+cap.addEventListener('compositionupdate', () => {});
+cap.addEventListener('compositionend', () => {
+  composing = false;
+  drainCap();
+});
+
+cap.addEventListener('input', e => {
+  if (composing || e.isComposing) return;
+  if (cap.value) cancelChore();
+  drainCap();
+});
+
+cap.addEventListener('beforeinput', e => {
+  if (e.inputType === 'deleteContentBackward' && cap.value === '') {
+    e.preventDefault();
+    cancelChore();
+    deletePrevCell();
+    return;
+  }
+  if (e.inputType === 'insertLineBreak' ||
+      e.inputType === 'insertNewline'  ||
+      e.inputType === 'insertParagraph') {
+    e.preventDefault();
+    cancelChore();
+    if (engine.isArmed) engine.activate();
+    else setCursor(((rowOf(cursorIdx) + 1) % rows) * cols);
+  }
+});
+
+function deletePrevCell() {
+  const prev = (cursorIdx - 1 + total) % total;
+  setVal(prev, '');
+  engine.erase(prev);
+  setCursor(prev);
+}
+
+// ================= pointer =================
+gridsEl.addEventListener('click', e => {
+  const idx = cells.indexOf(e.target);
+  if (idx >= 0) engageGrid(idx);
+});
+
+// ================= keyboard =================
+document.addEventListener('keydown', e => {
+  if (e.target === cap) { gridKeys(e); return; }
+  globalKeys(e);
+});
+
+function gridKeys(e) {
+  const idx = cursorIdx;
+  const r = rowOf(idx), c = colOf(idx);
+  let t = -1;
+
+  if (e.key === 'Enter' && !e.ctrlKey) {
+    if (engine.isArmed) { e.preventDefault(); cancelChore(); engine.activate(); return; }
+    e.preventDefault();
+    t = ((r + 1) % rows) * cols;
+  } else if (e.key === 'Enter' && e.ctrlKey) {
+    e.preventDefault();
+    t = ((r + 1) % rows) * cols + (c - 1 + cols) % cols;
+  } else if (e.key === 'Backspace' && e.ctrlKey) {
+    globalKeys(e); return;
+  } else if (e.key === 'Backspace') {
+    e.preventDefault();
+    cancelChore();
+    deletePrevCell();
+    return;
+  } else if (e.key === 'ArrowRight') {
+    t = r * cols + (c + 1) % cols;
+  } else if (e.key === 'ArrowLeft') {
+    t = r * cols + (c - 1 + cols) % cols;
+  } else if (e.key === 'ArrowDown') {
+    t = ((r + 1) % rows) * cols + c;
+  } else if (e.key === 'ArrowUp') {
+    t = ((r - 1 + rows) % rows) * cols + c;
+  } else if (e.key.length === 1) {
+    cancelChore();
+  }
+
+  if (t >= 0) { e.preventDefault(); setCursor(t); }
+  else globalKeys(e);
+}
+
+function globalKeys(e) {
+  if (e.target === paste) return;
+  const k = e.key.toLowerCase();
+
+  if (e.ctrlKey && e.key === 'Backspace') { e.preventDefault(); cancelChore(); doClear(); return; }
+  if (e.ctrlKey && k === 'l')              { e.preventDefault(); cancelChore(); toggleLoader(); return; }
+  if (e.ctrlKey && k === 'c')              { e.preventDefault(); doCopy(); return; }
+  if (e.ctrlKey && k === 'x')              { e.preventDefault(); doCopy().then(doClear); return; }
+}
+
+frame.addEventListener('click', () => { if (document.activeElement !== cap) cap.focus(); });
+
+// ================= clear wipe =================
+const sleep = ms => new Promise(res => setTimeout(res, ms));
+
+async function cascade(transformFn, { perCell = 1 } = {}) {
+  for (let k = 0; k < cells.length; k++) {
+    setTimeout(() => {
+      const cell = cells[k];
+      if (!cell) return;
+      cell.classList.remove('glow');
+      void cell.offsetWidth;
+      cell.classList.add('glow');
+      setVal(k, transformFn(vals[k], k));
+    }, k * perCell);
+  }
+  return sleep(cells.length * perCell + 100);
+}
+document.addEventListener('animationend', e => {
+  if (e.target.classList && e.target.classList.contains('glow'))
+    e.target.classList.remove('glow');
+});
+
+// ================= copy / clear / load =================
+function gridText() {
+  let text = '';
+  for (let r = 0; r < rows; r++) {
+    let line = '';
+    for (let c = 0; c < cols; c++) {
+      line += vals[r * cols + c] || ' ';
+    }
+    text += line + '\n';
+  }
+  return text;
+}
+
+function doCopy() {
+  const text = gridText();
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    return navigator.clipboard.writeText(text).catch(copyFallback);
+  }
+  copyFallback();
+  return Promise.resolve();
+}
+function copyFallback(){
+  const ta = document.createElement('textarea');
+  ta.value = gridText();
+  ta.style.cssText = 'position:fixed;opacity:0';
+  document.body.appendChild(ta);
+  ta.select();
+  try { document.execCommand('copy'); } catch (err) {}
+  ta.remove();
+}
+document.getElementById('copyBtn').addEventListener('click', () => {
+  cancelChore();
+  doCopy();
+  cap.focus();
+});
+
+async function doClear() {
+  cancelChore();
+  await cascade(() => '');
+  engine.reset();
+  resetToOrigin();
+}
+document.getElementById('clearBtn').addEventListener('click', () => { cancelChore(); doClear(); });
+
+function toggleLoader() {
+  cancelChore();
+  loader.classList.toggle('show');
+  if (loader.classList.contains('show')) paste.focus();
+}
+document.getElementById('loadBtn').addEventListener('click', toggleLoader);
+paste.addEventListener('keydown', e => {
+  if (e.key === 'Escape') { loader.classList.remove('show'); e.preventDefault(); }
+});
+
+document.getElementById('submitLoad').addEventListener('click', () => {
+  cancelChore();
+  fillGridFromText(paste.value);
+  engine.reset();
+  loader.classList.remove('show');
+  resetToOrigin();
+});
+
+// ================= demo animations =================
+async function demoTerm(word) {
+  if (engine.state !== 'idle') return;
+  cancelChore();
+  const start = 0;
+  const savedCells = [], savedCursor = cursorIdx;
+  for (let i = 0; i < word.length; i++) savedCells.push(vals[start + i] || '');
+
+  for (let i = 0; i < word.length; i++) {
+    setVal(start + i, word[i]);
+    engine.feed(start + i, word[i]);
+    glowCell(start + i);
+    setCursor(start + i + 1);
+    await sleep(240);
+  }
+  await sleep(520);
+  engine.activate();
+  await sleep(300);
+
+  // restore silently: setVal only, never engine.feed
+  for (let i = 0; i < savedCells.length; i++) setVal(start + i, savedCells[i]);
+  setCursor(savedCursor);
+}
+
+async function bootDemo() {
+  await demoTerm('$fits');
+}
+
+function hideDemo() {
+  if (frame.classList.contains('nolines')) return;
+  demoTerm('$hide');
+}
+
+// ================= init =================
+async function init() {
+  renderGrid();
+  await cascade(() => '');
+  const hadContent = restorePersisted();
+  if (!hadContent) await bootDemo();
+  resetToOrigin();
+  cap.focus();
+}
+init();
+</script>
+</body>
+</html>

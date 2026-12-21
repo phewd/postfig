@@ -12,11 +12,6 @@
   --frame:#7a1a1a;
   --btn:#15181d;
   --btn-edge:#2a2f37;
-  /* Geometry: --rows / --cols are rewritten by syncLayoutVars() so the
-     cell fit math follows the live grid shape. Defaults are 12 x 24.
-     iOS anti auto-zoom: cell floored at 20px so glyph font never dips
-     under the ~16px threshold that makes iOS Safari zoom the page.
-     dvh (with vh fallback) tracks the mobile URL bar honestly. */
   --rows:24;
   --cols:12;
   --cell:max(20px, min(28px,
@@ -33,8 +28,6 @@ body.sz2{--cell:21px}
 *{box-sizing:border-box;margin:0;padding:0}
 html{height:100%}
 body{
-  /* scrollable page instead of a clipped center: landscape phones can
-     reach every row; min-height lets the stage grow past the viewport */
   min-height:100vh;
   min-height:100dvh;
   overflow:auto;
@@ -56,12 +49,10 @@ body{
   50%{outline-offset:14px;outline-color:rgba(24,210,175,.1)}
 }
 
-/* ---- border states of the pattern engine ----
-   order matters: peeped is the baseline when an image is present,
-   match / armed override it while a candidate or armed term is live. */
-.frame.peeped{border-color:#000}                          /* image sitting behind the grid */
-.frame.match{border-color:#27ae60}                        /* '$' seen, valid prefix in progress */
-.frame.armed{                                             /* full keyword matched: awaiting Enter */
+/* ---- border states of the pattern engine ---- */
+.frame.peeped{border-color:#000}
+.frame.match{border-color:#27ae60}
+.frame.armed{
   border-color:#8b6cff;
   animation:armGlow 2.2s ease-in-out infinite;
 }
@@ -97,9 +88,13 @@ body{
   background:transparent;border:none;
   border-right:1px solid var(--line);
   border-bottom:1px solid var(--line);
-  /* live glyph colour: --glyph is the current single colour, default amber.
-     Gradients and alternating rows override this per cell with an inline style. */
+  /* live glyph colour: --glyph is the current single colour, default amber. */
   color:var(--glyph, var(--amber));
+  /* default shadow: dark outline + soft halo, so glyphs keep contrast on any
+     background even with no image loaded. Mirrored by the canvas renderer. */
+  text-shadow:
+    0 0 3px rgba(0,0,0,.90),
+    0 1px 6px rgba(0,0,0,.80);
   font:calc(var(--cell) * 0.79)/var(--cell)
     "Cascadia Code","Cascadia Mono","Consolas","Menlo","Liberation Mono",monospace;
   text-align:center;
@@ -114,7 +109,7 @@ body{
 .frame.peeped .grid .cell{
   border-right:2px solid rgba(5,8,12,.85);
   border-bottom:2px solid rgba(5,8,12,.85);
-  /* amber glyphs over a photo: heavier dark halo lifts them off bright areas */
+  /* heavier dark halo when a photo sits behind the grid */
   text-shadow:
     0 0 3px rgba(0,0,0,1),
     0 0 7px rgba(0,0,0,1),
@@ -122,17 +117,14 @@ body{
     0 0 14px rgba(0,0,0,.85),
     0 0 22px rgba(0,0,0,.65);
 }
-/* '$glow': a STRONG cream outline (tight, four-direction, no blur) plus a
-   FAINT cream bloom. Replaces the shadow in EVERY mode.
-   Must come after the peeped rule so it wins on equal specificity. */
+/* '$glow': NO outline any more — just a deepened cream bloom so dark glyphs
+   still pop against a dark page. Must come after the peeped rule so it wins
+   on equal specificity. Mirrored by the canvas renderer. */
 .frame.glowtext .grid .cell{
   text-shadow:
-     1px  1px 0 rgba(232,216,183,.60),
-    -1px  1px 0 rgba(232,216,183,.60),
-     1px -1px 0 rgba(232,216,183,.60),
-    -1px -1px 0 rgba(232,216,183,.60),
-     0    0   1px rgba(232,216,183,.57),
-     0    0  12px rgba(232,216,183,.28);   /* bloom: unchanged */
+    0 0  6px rgba(232,216,183,.85),
+    0 0 14px rgba(232,216,183,.55),
+    0 0 30px rgba(232,216,183,.30);
 }
 .frame.nolines .grid{border-left-color:transparent;border-top-color:transparent}
 .frame.nolines .grid .cell{border-right-color:transparent;border-bottom-color:transparent}
@@ -273,15 +265,11 @@ const PALETTE = {
 };
 const COLOR_KEYS = Object.keys(PALETTE);
 
-// paint state: what the glyphs are coloured with right now
-//   mode 'default' -> amber (#ffab2e, the CSS fallback)
-//   mode 'solid'   -> one palette key
-//   mode 'grad'    -> palette key a at row 0, key b at last row, linear RGB
-//   mode 'alt'     -> palette key a on even rows, key b on odd rows
+// paint state
 const PAINT_DEFAULT = { mode: 'default', a: null, b: null };
 let paint = { ...PAINT_DEFAULT };
 
-// shadow state: 'default' (dark peep halo only) | 'glow' (cream outline + faint glow)
+// shadow state: 'default' (dark outline + halo) | 'glow' (deep cream bloom, no outline)
 let shadowMode = 'default';
 function applyShadow() {
   frame.classList.toggle('glowtext', shadowMode === 'glow');
@@ -302,7 +290,6 @@ function mixRgb(a, b, t) {
     Math.round(a[2] + (b[2] - a[2]) * t)
   ];
 }
-// colour of gradient row r out of rowsCount (0 -> first colour, last -> second)
 function gradientRowCss(r, rowsCount, aKey, bKey) {
   const t = rowsCount > 1 ? r / (rowsCount - 1) : 0;
   return rgbToCss(mixRgb(hexToRgb(PALETTE[aKey].hex), hexToRgb(PALETTE[bKey].hex), t));
@@ -412,7 +399,7 @@ function renderGrid({ cols: newCols = cols, rows: newRows = rows, preserve = fal
   if (cells[cursorIdx]) cells[cursorIdx].classList.add('cur');
 
   syncLayoutVars();
-  applyPaint();                             // re-derive colours for the new shape
+  applyPaint();
 }
 
 function syncLayoutVars() {
@@ -424,18 +411,6 @@ function syncLayoutVars() {
 
 // =====================================================================
 // PATTERN-TRIGGER ENGINE — longest-match-wins, armed persistence
-//
-// States: idle | matching | armed.
-//   matching : '$' seen, a valid prefix is being typed in consecutive cells
-//   armed    : a whole keyword is on the grid, waiting for Enter
-//
-// Rules (as confirmed):
-//   - a deeper valid character extends the walk and re-arms to the longer word
-//   - a dead-end character fully disarms (Backspace can resurrect)
-//   - while armed, input landing OUTSIDE the expected continuation cell is
-//     ordinary typing: the term stays armed
-//   - Enter on an armed term runs consume() (empties the span, parks the
-//     cursor at the '$' home cell) and THEN the effect handler
 // =====================================================================
 const mkNode = () => ({ children: new Map(), handler: null });
 
@@ -482,27 +457,23 @@ class PatternEngine {
   feed(index, ch) {
     if (!ch) return this.erase(index);
 
-    // a fresh '$' always restarts a capture, from any state
     if (ch === this.trigger) return this._begin(index);
 
     if (this.state === 'idle') return;
 
-    // ARMED PERSISTENCE: while armed, a character that lands anywhere other
-    // than the expected continuation cell is just normal typing.
     if (this.state === 'armed' && index !== this.expected) return;
 
-    // keyword letters must land in the immediately consecutive cell
     if (index !== this.expected) return this._abort();
 
     const next = this.node.children.get(ch);
-    if (!next) return this._abort();           // dead end: full disarm
+    if (!next) return this._abort();
 
     this.node = next;
     this.path.push(next);
     this.end = index;
     this.expected = index + 1;
 
-    if (next.handler) {                        // longer word reached: re-arm
+    if (next.handler) {
       this.state = 'armed';
       this.handler = next.handler;
       if (this.hooks.onArm) this.hooks.onArm();
@@ -515,8 +486,8 @@ class PatternEngine {
 
   erase(index) {
     if (this.start >= 0 && index >= this.start && index <= this.end) {
-      if (index === this.start) { this._abort(); return; }   // the '$' died
-      const kept = index - this.start - 1;                   // surviving letters
+      if (index === this.start) { this._abort(); return; }
+      const kept = index - this.start - 1;
       this.path.length = kept;
       this.node = kept ? this.path[kept - 1] : this.root;
       this.end = index - 1;
@@ -535,7 +506,6 @@ class PatternEngine {
     this.tryResurrect(index);
   }
 
-  // deviation forgiveness: re-read cells behind the erased one
   tryResurrect(index) {
     if (this.state !== 'idle' || !this.reader || !this.maxWordLen) return;
 
@@ -592,14 +562,13 @@ class PatternEngine {
     if (was !== 'idle' && this.hooks.onDisarm) this.hooks.onDisarm();
   }
 
-  // Enter on an armed term: consume FIRST, then fire the effect
   activate() {
     if (this.state !== 'armed') return false;
     const a = this.start, b = this.end, h = this.handler;
     this._idle();
     if (this.hooks.onDisarm) this.hooks.onDisarm();
-    if (this.hooks.consume) this.hooks.consume(a, b);   // empties span + parks cursor
-    h();                                                // ...then the effect fires
+    if (this.hooks.consume) this.hooks.consume(a, b);
+    h();
     return true;
   }
 }
@@ -695,7 +664,6 @@ const engine = new PatternEngine('$', {
   onMatch()  { setBorder('matching'); },
   onArm()    { setBorder('armed');    },
   onDisarm() { setBorder(); },
-  // empties the span, then parks the cursor at the '$' home cell
   consume(a, b) {
     for (let i = a; i <= b; i++) setVal(i, '');
     setCursor(a);
@@ -709,8 +677,9 @@ const KEYWORD_DOCS = [
   ['bare',  'momentarily hide the image for 2.5 seconds, letting the dark page background show in the grid. no effect if not peeped'],
   ['hide',  'hide grid lines in all modes'],
   ['show',  'show grid lines in all modes'],
-  ['glow',  'replace the glyph shadow with a strong cream outline plus a faint cream glow (#e8d8b7), in every mode'],
-  ['wolg',  'restore the default shadow (dark halo in peep mode, none otherwise)'],
+  ['glow',  'switch the glyph shadow to a deep cream bloom (#e8d8b7) with no outline, in every mode — lifts dark letters off dark backgrounds'],
+  ['wolg',  'restore the default shadow (dark outline + halo, heavier while peeped)'],
+  ['atog',  'toggle the currently applied shadow scheme between the default dark outline/halo and the cream bloom (same two states as $glow and $wolg)'],
   ['snap',  'snapshot the current state of the grid and save it as a PNG image file'],
   ['yank',  'snapshot the current state of the grid and copy it to the clipboard as an image (falls back to saving a file)'],
   ['share', 'snapshot the grid and hand it to the native OS share sheet (save to photos, messages, apps); falls back to saving a file where the share sheet is unavailable'],
@@ -759,9 +728,13 @@ engine.register('bare', () => {
 engine.register('hide', () => { frame.classList.add('nolines'); });
 engine.register('show', () => { frame.classList.remove('nolines'); });
 
-// ---- $glow / $wolg (glyph shadow style) ----
+// ---- $glow / $wolg / $atog (glyph shadow style) ----
 engine.register('glow', () => { shadowMode = 'glow';    applyShadow(); });
 engine.register('wolg', () => { shadowMode = 'default'; applyShadow(); });
+engine.register('atog', () => {
+  shadowMode = (shadowMode === 'glow') ? 'default' : 'glow';
+  applyShadow();
+});
 
 // ---- $half / $back ----
 const BACK_PATTERN = [
@@ -842,12 +815,12 @@ for (const a of COLOR_KEYS) {
   }
 }
 
-// ---- persistence constants (declared before any handler can read them) ----
+// ---- persistence constants ----
 const KEEP_KEY = 'griddy.keep.v1';
 const BEAM_TAG = 'g=';
 const SHAPE_RE = /^(\d{1,3})x(\d{1,3}):/;
 
-// ---- $resile: wipe saved persistence, strip beam hash, default amber ----
+// ---- $resile ----
 engine.register('resile', () => {
   try { localStorage.removeItem(KEEP_KEY); } catch (err) {}
   if (location.hash.startsWith('#' + BEAM_TAG)) {
@@ -895,7 +868,7 @@ engine.register('fits', () => {
   if (FIT_STEPS[fitStep]) document.body.classList.add(FIT_STEPS[fitStep]);
 });
 
-// ---- persistence: $keep / $beam carry shape ----
+// ---- persistence ----
 function encodeState() {
   return `${cols}x${rows}:${gridText()}`;
 }
@@ -958,6 +931,27 @@ fileIn.addEventListener('cancel', setBorder);
 const SNAP_CELL  = 28;
 const SNAP_SCALE = 2;
 
+// --- shadow recipes, kept in lockstep with the CSS text-shadow rules ---
+// default (no image): light dark outline + halo
+const HALO_DEFAULT = [
+  { blur: 3, dy: 0, alpha: 0.90 },
+  { blur: 6, dy: 1, alpha: 0.80 }
+];
+// peeped: the heavier multi-layer dark halo
+const HALO_PEEP = [
+  { blur: 3,  dy: 0, alpha: 1.00 },
+  { blur: 7,  dy: 0, alpha: 1.00 },
+  { blur: 3,  dy: 1, alpha: 0.98 },
+  { blur: 14, dy: 0, alpha: 0.85 },
+  { blur: 22, dy: 0, alpha: 0.65 }
+];
+// $glow: no outline, deep cream bloom
+const GLOW_BLOOM = [
+  { blur: 6,  alpha: 0.85 },
+  { blur: 14, alpha: 0.55 },
+  { blur: 30, alpha: 0.30 }
+];
+
 function renderGridCanvas() {
   const S = SNAP_CELL * SNAP_SCALE;
   const W = cols * S, H = rows * S;
@@ -997,35 +991,53 @@ function renderGridCanvas() {
   ctx.font = fs + 'px "Cascadia Code","Cascadia Mono","Consolas","Menlo","Liberation Mono",monospace';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
+  ctx.lineJoin = 'round';
+  ctx.shadowOffsetX = 0;
 
-  // glyph shadow: cream OUTLINE (stroked ring) + faint cream bloom when $glow
-  // is active; otherwise the heavier dark peep halo while an image sits behind.
-  const glowBlur = 6 * SNAP_SCALE;
-  if (glowtext) {
-    ctx.shadowColor = 'rgba(232,216,183,.28)';
-    ctx.shadowBlur  = glowBlur;
-    ctx.lineJoin    = 'round';
-    ctx.lineWidth   = 3 * SNAP_SCALE;
-    ctx.strokeStyle = 'rgba(232,216,183,.60)';   /* was .95 */
-  } else if (peeped) {
-    ctx.shadowColor = 'rgba(0,0,0,1)';
-    ctx.shadowBlur = 9 * SNAP_SCALE;
-  }
+  const halo = peeped ? HALO_PEEP : HALO_DEFAULT;
 
   for (let i = 0; i < total; i++) {
-    if (!vals[i]) continue;
+    const v = vals[i];
+    if (!v) continue;
+    const ch = v[0];
     const x = (colOf(i) + 0.5) * S;
     const y = (rowOf(i) + 0.5) * S + fs * 0.03;
+    const col = glyphCssAt(i);
+
     if (glowtext) {
-      ctx.shadowBlur = glowBlur;                 // bloom rides the outline
-      ctx.strokeText(vals[i][0], x, y);
-      ctx.shadowBlur = 0;                        // crisp glyph fill on top
+      // no outline: stacked blurred fills build a deep cream bloom under the glyph
+      ctx.fillStyle = col;
+      for (const l of GLOW_BLOOM) {
+        ctx.shadowColor  = `rgba(232,216,183,${l.alpha})`;
+        ctx.shadowBlur   = l.blur * SNAP_SCALE;
+        ctx.shadowOffsetY = 0;
+        ctx.fillText(ch, x, y);
+      }
+      ctx.shadowColor = 'transparent';
+      ctx.shadowBlur  = 0;
+      ctx.shadowOffsetY = 0;
+      ctx.fillText(ch, x, y);                 // crisp fill on top
+    } else {
+      // default: dark outline + halo, layer by layer, then the glyph
+      ctx.strokeStyle = 'rgba(0,0,0,1)';
+      ctx.lineWidth = 1.1 * SNAP_SCALE;
+      for (const l of halo) {
+        ctx.shadowColor  = `rgba(0,0,0,${l.alpha})`;
+        ctx.shadowBlur   = l.blur * SNAP_SCALE;
+        ctx.shadowOffsetY = l.dy * SNAP_SCALE;
+        ctx.strokeText(ch, x, y);
+      }
+      ctx.shadowColor  = 'transparent';
+      ctx.shadowBlur   = 0;
+      ctx.shadowOffsetY = 0;
+      ctx.fillStyle = col;
+      ctx.fillText(ch, x, y);
     }
-    ctx.fillStyle = glyphCssAt(i);
-    ctx.fillText(vals[i][0], x, y);
   }
+
   ctx.shadowColor = 'transparent';
   ctx.shadowBlur = 0;
+  ctx.shadowOffsetY = 0;
   return cv;
 }
 
@@ -1321,7 +1333,6 @@ async function demoTerm(word) {
   engine.activate();
   await sleep(300);
 
-  // restore silently: setVal only, never engine.feed
   for (let i = 0; i < savedCells.length; i++) setVal(start + i, savedCells[i]);
   setCursor(savedCursor);
 }
