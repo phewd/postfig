@@ -850,16 +850,14 @@ engine.register('yank', async () => {
   if (blob) downloadBlob(blob, snapName());
 });
 
-// $share runs the SAME blob pipeline as $snap and $yank, so the PNG it hands
-// to the OS share sheet is byte-for-byte indistinguishable from the others.
-engine.register('share', async () => {
-  const blob = await renderGridBlob();
-  if (!blob) return;
-  const file = new File([blob], snapName(), { type: 'image/png' });
+engine.register('share', () => {
+  const cv = renderGridCanvas();
+  const file = dataURLtoFile(cv.toDataURL('image/png'), snapName());
   if (navigator.canShare && navigator.canShare({ files: [file] })) {
-    try { await navigator.share({ files: [file] }); return; } catch (err) { /* fall through */ }
+    navigator.share({ files: [file] }).catch(() => {});
+  } else {
+    dataURLtoBlobAsync(cv, blob => blob && downloadBlob(blob, snapName()));
   }
-  downloadBlob(blob, snapName());
 });
 
 const FIT_STEPS = ['', 'sz1', 'sz2'];
@@ -953,7 +951,6 @@ const GLOW_BLOOM = [
   { blur: 14, alpha: 0.55 },
   { blur: 30, alpha: 0.30 }
 ];
-const OUTLINE_W = 1.6;   // ring half-width in device px before SNAP_SCALE
 
 function renderGridCanvas() {
   const S = SNAP_CELL * SNAP_SCALE;
@@ -995,8 +992,9 @@ function renderGridCanvas() {
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.lineJoin = 'round';
-  ctx.lineCap  = 'round';
   ctx.shadowOffsetX = 0;
+
+  const halo = peeped ? HALO_PEEP : HALO_DEFAULT;
 
   for (let i = 0; i < total; i++) {
     const v = vals[i];
@@ -1010,8 +1008,8 @@ function renderGridCanvas() {
       // no outline: stacked blurred fills build a deep cream bloom under the glyph
       ctx.fillStyle = col;
       for (const l of GLOW_BLOOM) {
-        ctx.shadowColor   = `rgba(232,216,183,${l.alpha})`;
-        ctx.shadowBlur    = l.blur * SNAP_SCALE;
+        ctx.shadowColor  = `rgba(232,216,183,${l.alpha})`;
+        ctx.shadowBlur   = l.blur * SNAP_SCALE;
         ctx.shadowOffsetY = 0;
         ctx.fillText(ch, x, y);
       }
@@ -1020,24 +1018,18 @@ function renderGridCanvas() {
       ctx.shadowOffsetY = 0;
       ctx.fillText(ch, x, y);                 // crisp fill on top
     } else {
-      // 1. dark halo: blurred copies of the FILLED glyph (matches CSS text-shadow)
-      ctx.fillStyle = '#000';
-      for (const l of (peeped ? HALO_PEEP : HALO_DEFAULT)) {
-        ctx.shadowColor   = `rgba(0,0,0,${l.alpha})`;
-        ctx.shadowBlur    = l.blur * SNAP_SCALE;
+      // default: dark outline + halo, layer by layer, then the glyph
+      ctx.strokeStyle = 'rgba(0,0,0,1)';
+      ctx.lineWidth = 1.1 * SNAP_SCALE;
+      for (const l of halo) {
+        ctx.shadowColor  = `rgba(0,0,0,${l.alpha})`;
+        ctx.shadowBlur   = l.blur * SNAP_SCALE;
         ctx.shadowOffsetY = l.dy * SNAP_SCALE;
-        ctx.fillText(ch, x, y);
+        ctx.strokeText(ch, x, y);
       }
-      // 2. solid dark outline ring, drawn over the halo
-      ctx.shadowColor   = 'transparent';
-      ctx.shadowBlur    = 0;
+      ctx.shadowColor  = 'transparent';
+      ctx.shadowBlur   = 0;
       ctx.shadowOffsetY = 0;
-      ctx.lineJoin      = 'round';
-      ctx.lineCap       = 'round';
-      ctx.lineWidth     = OUTLINE_W * SNAP_SCALE;
-      ctx.strokeStyle   = '#000';
-      ctx.strokeText(ch, x, y);
-      // 3. glyph on top
       ctx.fillStyle = col;
       ctx.fillText(ch, x, y);
     }
@@ -1069,6 +1061,23 @@ function downloadBlob(blob, name) {
   a.click();
   a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 5000);
+}
+
+function dataURLParts(dataURL) {
+  const comma = dataURL.indexOf(',');
+  const meta  = dataURL.slice(0, comma);
+  const mime  = meta.slice(meta.indexOf(':') + 1, meta.indexOf(';'));
+  const bin   = atob(dataURL.slice(comma + 1));
+  const buf   = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) buf[i] = bin.charCodeAt(i);
+  return { mime, buf };
+}
+function dataURLtoFile(dataURL, name) {
+  const { mime, buf } = dataURLParts(dataURL);
+  return new File([buf], name, { type: mime });
+}
+function dataURLtoBlobAsync(cv, cb) {
+  cv.toBlob(cb, 'image/png');
 }
 
 // ================= restore: beam link, then kept state =================
