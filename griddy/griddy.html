@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>$griddy</title>
+<title>griddy</title>
 <style>
 :root{
   --bg:#0c0e11;
@@ -125,6 +125,15 @@ body{
     0 0  6px rgba(232,216,183,.85),
     0 0 14px rgba(232,216,183,.55),
     0 0 30px rgba(232,216,183,.30);
+}
+/* '$bling': no shadow, no bloom — a thin solid amber (#ffab2e) outline around
+   each glyph. paint-order keeps the stroke behind the fill so the glyph body
+   keeps its painted colour. Must come after glowtext/peeped to win on equal
+   specificity. Mirrored by the canvas renderer. */
+.frame.blingtext .grid .cell{
+  text-shadow:none;
+  -webkit-text-stroke:1px var(--amber);
+  paint-order:stroke fill;
 }
 .frame.nolines .grid{border-left-color:transparent;border-top-color:transparent}
 .frame.nolines .grid .cell{border-right-color:transparent;border-bottom-color:transparent}
@@ -251,6 +260,7 @@ function resetToOrigin(){ engageGrid(0); }
 
 // ================= palette =================
 // single source of truth for colour and its keyword handle (19 entries)
+// 'a' = amber (the default glyph colour); aqua now lives on 'q'.
 const PALETTE = {
   r:{name:'griddy red',   hex:'#7a1a1a'},  u:{name:'soft blue',     hex:'#6b9bb0'},
   g:{name:'deep green',   hex:'#555832'},  o:{name:'warm orange',   hex:'#BB7125'},
@@ -258,10 +268,10 @@ const PALETTE = {
   d:{name:'dark grey',    hex:'#2b2b2b'},  w:{name:'white',         hex:'#F4EEE0'},
   n:{name:'vibe green',   hex:'#B4CDC2'},  y:{name:'naples yellow', hex:'#FBE6A0'},
   h:{name:'vibe pink',    hex:'#F27291'},  t:{name:'teal',          hex:'#00978D'},
-  a:{name:'aqua',         hex:'#00B49B'},  v:{name:'vermillion',    hex:'#d8453a'},
+  q:{name:'aqua',         hex:'#00B49B'},  v:{name:'vermillion',    hex:'#d8453a'},
   c:{name:'cream',        hex:'#e8d8b7'},  b:{name:'brown',         hex:'#6B3E26'},
   s:{name:'strong blue',  hex:'#064F6E'},  l:{name:'lowkey red',    hex:'#C55347'},
-  k:{name:'black',        hex:'#1C1C1C'}
+  k:{name:'black',        hex:'#1C1C1C'},  a:{name:'amber',         hex:'#ffab2e'}
 };
 const COLOR_KEYS = Object.keys(PALETTE);
 
@@ -270,9 +280,11 @@ const PAINT_DEFAULT = { mode: 'default', a: null, b: null };
 let paint = { ...PAINT_DEFAULT };
 
 // shadow state: 'default' (dark outline + halo) | 'glow' (deep cream bloom, no outline)
+//               | 'bling' (no shadow at all + thin solid amber outline)
 let shadowMode = 'default';
 function applyShadow() {
-  frame.classList.toggle('glowtext', shadowMode === 'glow');
+  frame.classList.toggle('glowtext',  shadowMode === 'glow');
+  frame.classList.toggle('blingtext', shadowMode === 'bling');
 }
 
 function hexToRgb(hex) {
@@ -679,14 +691,15 @@ const KEYWORD_DOCS = [
   ['show',  'show grid lines in all modes'],
   ['glow',  'switch the glyph shadow to a deep cream bloom (#e8d8b7) with no outline, in every mode — lifts dark letters off dark backgrounds'],
   ['wolg',  'restore the default shadow (dark outline + halo, heavier while peeped)'],
-  ['atog',  'toggle the currently applied shadow scheme between the default dark outline/halo and the cream bloom (same two states as $glow and $wolg)'],
+  ['bling', 'remove the glyph shadow/bloom entirely and draw a thin solid amber (#ffab2e) outline around each glyph, with no blur'],
+  ['psych', 'cycle the glyph treatment: default dark outline/halo, then cream bloom, then plain amber outline (same three states as $wolg, $glow and $bling)'],
   ['snap',  'snapshot the current state of the grid and save it as a PNG image file'],
   ['yank',  'snapshot the current state of the grid and copy it to the clipboard as an image (falls back to saving a file)'],
   ['share', 'snapshot the grid and hand it to the native OS share sheet (save to photos, messages, apps); falls back to saving a file where the share sheet is unavailable'],
   ['fits',  'cycle cell size: comfortable, cozy, compact; safe on mobile either way'],
   ['keep',  'save the grid text and shape to this device; restored automatically the next time the page opens'],
   ['beam',  'encode the grid text and shape into the page address as a shareable link; opening the link rebuilds the grid (the image does not travel)'],
-  ['resile', 'clear saved persistence on this device (localStorage and any beam hash in the address bar) and revert glyph colour to default amber'],
+  ['resile', 'full reset: wipe every cell, clear saved persistence on this device (localStorage and any beam hash in the address bar), restore default glyph colour, default shadow, grid lines and cell size'],
   ['half',  'reduce the grid to 12 rows, destroying rows below 12; echoes #cute where $half was typed (or #nope if the grid already has 12 rows)'],
   ['back',  'restore the 24-row grid from a 12-row one, writing a pattern of $ glyphs into the new rows and then clearing them; no effect if already 24 rows'],
   ['&1',    'shrink the grid back to 12 columns, destroying cells beyond column 12; no effect if already 12 columns'],
@@ -728,11 +741,14 @@ engine.register('bare', () => {
 engine.register('hide', () => { frame.classList.add('nolines'); });
 engine.register('show', () => { frame.classList.remove('nolines'); });
 
-// ---- $glow / $wolg / $atog (glyph shadow style) ----
-engine.register('glow', () => { shadowMode = 'glow';    applyShadow(); });
-engine.register('wolg', () => { shadowMode = 'default'; applyShadow(); });
-engine.register('atog', () => {
-  shadowMode = (shadowMode === 'glow') ? 'default' : 'glow';
+// ---- $glow / $wolg / $bling / $psych (glyph treatment) ----
+engine.register('glow',  () => { shadowMode = 'glow';    applyShadow(); });
+engine.register('wolg',  () => { shadowMode = 'default'; applyShadow(); });
+engine.register('bling', () => { shadowMode = 'bling';   applyShadow(); });
+const SHADOW_CYCLE = ['default', 'glow', 'bling'];
+engine.register('psych', () => {
+  const i = SHADOW_CYCLE.indexOf(shadowMode);
+  shadowMode = SHADOW_CYCLE[(i + 1) % SHADOW_CYCLE.length];
   applyShadow();
 });
 
@@ -794,7 +810,7 @@ engine.register('&1', () => {
   setCursor(Math.min(cursorIdx, total - 1));
 });
 
-// ---- solid colour keywords ($r .. $k) ----
+// ---- solid colour keywords ($r .. $k, including $a amber and $q aqua) ----
 for (const key of COLOR_KEYS) {
   engine.register(key, () => setSolid(key));
 }
@@ -820,14 +836,38 @@ const KEEP_KEY = 'griddy.keep.v1';
 const BEAM_TAG = 'g=';
 const SHAPE_RE = /^(\d{1,3})x(\d{1,3}):/;
 
-// ---- $resile ----
+// ---- $resile: deep reset of the whole grid presentation ----
 engine.register('resile', () => {
+  cancelChore();
+
+  // 1. persistence
   try { localStorage.removeItem(KEEP_KEY); } catch (err) {}
   if (location.hash.startsWith('#' + BEAM_TAG)) {
     try { history.replaceState(null, '', location.pathname + location.search); }
     catch (err) { location.hash = ''; }
   }
+
+  // 2. glyph colour
   resetPaint();
+
+  // 3. glyph treatment (shadow / glow / amber outline)
+  shadowMode = 'default';
+  applyShadow();
+
+  // 4. grid lines
+  frame.classList.remove('nolines');
+
+  // 5. cell size
+  fitStep = 0;
+  document.body.classList.remove('sz1', 'sz2');
+
+  // 6. every cell back to empty, engine and cursor back to origin
+  for (let i = 0; i < total; i++) {
+    if (cells[i]) cells[i].classList.remove('glow');
+    setVal(i, '');
+  }
+  engine.reset();
+  setCursor(0);
 });
 
 // ---- snapshot keywords ----
@@ -895,9 +935,12 @@ engine.register('beam', () => {
 
 engine.register('help', async () => {
   const lines = KEYWORD_DOCS.map(([w, d]) => `$${w} - ${d}`);
-  const dateStr = new Date().toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' });
+  const d = new Date();
+  const p = n => String(n).padStart(2, '0');
+  const stamp = `${p(d.getFullYear() % 100)}${p(d.getMonth() + 1)}${p(d.getDate())}` +
+                `-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`;
   const text = lines.join('\n\n') +
-    `\n\nOh, my Glob. Like that's all of the fancy words as of ${dateStr}.`;
+    `\n\nThese are the keywords for griddy as of ${stamp}. ~ ghostie ~`;
   try {
     await navigator.clipboard.writeText(text);
   } catch (err) {
@@ -965,10 +1008,11 @@ function renderGridCanvas() {
   ctx.fillStyle = '#0c0e11';
   ctx.fillRect(0, 0, W, H);
 
-  const peeped   = frame.classList.contains('peeped');
-  const bare     = frame.classList.contains('bare');
-  const nolines  = frame.classList.contains('nolines');
-  const glowtext = frame.classList.contains('glowtext');
+  const peeped    = frame.classList.contains('peeped');
+  const bare      = frame.classList.contains('bare');
+  const nolines   = frame.classList.contains('nolines');
+  const glowtext  = frame.classList.contains('glowtext');
+  const blingtext = frame.classList.contains('blingtext');
 
   if (peeped && !bare && peepImg && peepImg.complete && peepImg.width) {
     const ir = peepImg.width / peepImg.height, gr = W / H;
@@ -1006,7 +1050,18 @@ function renderGridCanvas() {
     const y = (rowOf(i) + 0.5) * S + fs * 0.03;
     const col = glyphCssAt(i);
 
-    if (glowtext) {
+    if (blingtext) {
+      // no shadow of any kind: a flat 1 CSS px amber ring behind the fill,
+      // mirroring -webkit-text-stroke:1px + paint-order:stroke fill
+      ctx.shadowColor   = 'transparent';
+      ctx.shadowBlur    = 0;
+      ctx.shadowOffsetY = 0;
+      ctx.lineWidth     = SNAP_SCALE;          // 1 CSS px at SNAP_SCALE
+      ctx.strokeStyle   = '#ffab2e';           // = --amber
+      ctx.strokeText(ch, x, y);
+      ctx.fillStyle = col;
+      ctx.fillText(ch, x, y);
+    } else if (glowtext) {
       // no outline: stacked blurred fills build a deep cream bloom under the glyph
       ctx.fillStyle = col;
       for (const l of GLOW_BLOOM) {
