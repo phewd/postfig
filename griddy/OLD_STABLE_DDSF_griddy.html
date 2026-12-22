@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>griddy</title>
+<title>$griddy</title>
 <style>
 :root{
   --bg:#0c0e11;
@@ -38,6 +38,7 @@ body{
 .stage{display:flex;flex-direction:column;align-items:center;gap:12px;padding:10px 0}
 
 .frame{
+  --peep-dim:.37;
   position:relative;
   border:2px solid var(--frame);
   outline:0 solid transparent;
@@ -69,7 +70,7 @@ body{
   pointer-events:none;
   transition:opacity .25s ease;
 }
-.frame.peeped .bgLayer{opacity:.37}
+.frame.peeped .bgLayer{opacity:var(--peep-dim)}
 .frame.peeped.bare .bgLayer{opacity:0}
 
 /* ---- grid: passive cell divs (Tier 2 hidden-input architecture) ---- */
@@ -259,7 +260,7 @@ function engageGrid(i) {
 function resetToOrigin(){ engageGrid(0); }
 
 // ================= palette =================
-// single source of truth for colour and its keyword handle (19 entries)
+// single source of truth for colour and its keyword handle (20 entries)
 // 'a' = amber (the default glyph colour); aqua now lives on 'q'.
 const PALETTE = {
   r:{name:'griddy red',   hex:'#7a1a1a'},  u:{name:'soft blue',     hex:'#6b9bb0'},
@@ -285,6 +286,13 @@ let shadowMode = 'default';
 function applyShadow() {
   frame.classList.toggle('glowtext',  shadowMode === 'glow');
   frame.classList.toggle('blingtext', shadowMode === 'bling');
+}
+
+// background image dimness (0..1) — shared by the CSS var and the canvas renderer
+const PEEP_DIM_DEFAULT = 0.37;
+let peepDim = PEEP_DIM_DEFAULT;
+function applyPeepDim() {
+  frame.style.setProperty('--peep-dim', String(peepDim));
 }
 
 function hexToRgb(hex) {
@@ -412,6 +420,7 @@ function renderGrid({ cols: newCols = cols, rows: newRows = rows, preserve = fal
 
   syncLayoutVars();
   applyPaint();
+  applyPeepDim();
 }
 
 function syncLayoutVars() {
@@ -687,6 +696,10 @@ const KEYWORD_DOCS = [
   ['peep',  'open the system upload prompt; chosen image sits behind the grid (display only), replacing any previous image. grid border turns black'],
   ['yeet',  'discard the image data and return the grid to its usual presentation. grid border returns to default'],
   ['bare',  'momentarily hide the image for 2.5 seconds, letting the dark page background show in the grid. no effect if not peeped'],
+  ['dark',  'dim the peeped background image to 11% opacity; no visible effect until an image is loaded'],
+  ['dim',   'set the peeped background image to its default 37% opacity'],
+  ['soso',  'set the peeped background image to 63% opacity'],
+  ['full',  'show the peeped background image at full 100% brightness'],
   ['hide',  'hide grid lines in all modes'],
   ['show',  'show grid lines in all modes'],
   ['glow',  'switch the glyph shadow to a deep cream bloom (#e8d8b7) with no outline, in every mode — lifts dark letters off dark backgrounds'],
@@ -699,7 +712,7 @@ const KEYWORD_DOCS = [
   ['fits',  'cycle cell size: comfortable, cozy, compact; safe on mobile either way'],
   ['keep',  'save the grid text and shape to this device; restored automatically the next time the page opens'],
   ['beam',  'encode the grid text and shape into the page address as a shareable link; opening the link rebuilds the grid (the image does not travel)'],
-  ['resile', 'full reset: wipe every cell, clear saved persistence on this device (localStorage and any beam hash in the address bar), restore default glyph colour, default shadow, grid lines and cell size'],
+  ['resile', 'full reset: wipe every cell, clear saved persistence on this device (localStorage and any beam hash in the address bar), restore default glyph colour, default shadow, grid lines, cell size and image dimness'],
   ['half',  'reduce the grid to 12 rows, destroying rows below 12; echoes #cute where $half was typed (or #nope if the grid already has 12 rows)'],
   ['back',  'restore the 24-row grid from a 12-row one, writing a pattern of $ glyphs into the new rows and then clearing them; no effect if already 24 rows'],
   ['&1',    'shrink the grid back to 12 columns, destroying cells beyond column 12; no effect if already 12 columns'],
@@ -738,6 +751,13 @@ engine.register('bare', () => {
     bareTimer = null;
   }, 2500);
 });
+
+// ---- $dark / $dim / $soso / $full (background image dimness) ----
+const PEEP_DIMS = { dark: 0.11, dim: 0.37, soso: 0.63, full: 1.0 };
+for (const [word, alpha] of Object.entries(PEEP_DIMS)) {
+  engine.register(word, () => { peepDim = alpha; applyPeepDim(); });
+}
+
 engine.register('hide', () => { frame.classList.add('nolines'); });
 engine.register('show', () => { frame.classList.remove('nolines'); });
 
@@ -854,14 +874,18 @@ engine.register('resile', () => {
   shadowMode = 'default';
   applyShadow();
 
-  // 4. grid lines
+  // 4. background image dimness
+  peepDim = PEEP_DIM_DEFAULT;
+  applyPeepDim();
+
+  // 5. grid lines
   frame.classList.remove('nolines');
 
-  // 5. cell size
+  // 6. cell size
   fitStep = 0;
   document.body.classList.remove('sz1', 'sz2');
 
-  // 6. every cell back to empty, engine and cursor back to origin
+  // 7. every cell back to empty, engine and cursor back to origin
   for (let i = 0; i < total; i++) {
     if (cells[i]) cells[i].classList.remove('glow');
     setVal(i, '');
@@ -940,7 +964,7 @@ engine.register('help', async () => {
   const stamp = `${p(d.getFullYear() % 100)}${p(d.getMonth() + 1)}${p(d.getDate())}` +
                 `-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`;
   const text = lines.join('\n\n') +
-    `\n\nThese are the keywords for griddy as of ${stamp}. ~ ghostie ~`;
+    `\n\nThese are the keywords  for griddy as of ${stamp}. ~ ghostie ~`;
   try {
     await navigator.clipboard.writeText(text);
   } catch (err) {
@@ -1018,7 +1042,7 @@ function renderGridCanvas() {
     const ir = peepImg.width / peepImg.height, gr = W / H;
     let dw, dh;
     if (ir > gr) { dh = H; dw = H * ir; } else { dw = W; dh = W / ir; }
-    ctx.globalAlpha = 0.37;
+    ctx.globalAlpha = peepDim;
     ctx.drawImage(peepImg, (W - dw) / 2, (H - dh) / 2, dw, dh);
     ctx.globalAlpha = 1;
   }
@@ -1395,6 +1419,7 @@ function hideDemo() {
 // ================= init =================
 async function init() {
   renderGrid();
+  applyPeepDim();
   await cascade(() => '');
   const hadContent = restorePersisted();
   if (!hadContent) await bootDemo();

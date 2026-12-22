@@ -215,11 +215,10 @@ button:hover{background:#1d2229;border-color:#3a414b}
 'use strict';
 // ================= grid geometry (dynamic) =================
 const DEFAULT_COLS = 12, DEFAULT_ROWS = 24;
+const MIN_COLS = 1, MAX_COLS = 111, MAX_ROWS = 24;   // hard bounds
 let cols  = DEFAULT_COLS;
 let rows  = DEFAULT_ROWS;
 let total = cols * rows;
-
-const MAX_COLS = 72, MAX_ROWS = 24;         // hard bounds for restored states
 
 const gridsEl  = document.getElementById('grids');
 const loader   = document.getElementById('loader');
@@ -715,12 +714,8 @@ const KEYWORD_DOCS = [
   ['resile', 'full reset: wipe every cell, clear saved persistence on this device (localStorage and any beam hash in the address bar), restore default glyph colour, default shadow, grid lines, cell size and image dimness'],
   ['half',  'reduce the grid to 12 rows, destroying rows below 12; echoes #cute where $half was typed (or #nope if the grid already has 12 rows)'],
   ['back',  'restore the 24-row grid from a 12-row one, writing a pattern of $ glyphs into the new rows and then clearing them; no effect if already 24 rows'],
-  ['&1',    'shrink the grid back to 12 columns, destroying cells beyond column 12; no effect if already 12 columns'],
-  ['&2',    'expand an original 12-column grid to 24 columns; if the grid is not 12 columns wide, echoes #no instead'],
-  ['&3',    'expand an original 12-column grid to 36 columns; if the grid is not 12 columns wide, echoes #no instead'],
-  ['&4',    'expand an original 12-column grid to 48 columns; if the grid is not 12 columns wide, echoes #no instead'],
-  ['&5',    'expand an original 12-column grid to 60 columns; if the grid is not 12 columns wide, echoes #no instead'],
-  ['&6',    'expand an original 12-column grid to 72 columns; if the grid is not 12 columns wide, echoes #no instead'],
+  ['#aNO',  'add NN columns, NN being any two-digit number 00–99 (e.g. $#a05 adds five), capped at 111 columns; $#a00 adds nothing and echoes # no u'],
+  ['#sNO',  'subtract NN columns, NN being any two-digit number 00–99 (e.g. $#s12 removes twelve), floored at 1 column; $#s00 subtracts nothing and echoes # whatd you say about ma mama?'],
   ['colors', COLOR_KEYS.map(k => `$${k} = ${PALETTE[k].name}`).join(', ') + ' — set a solid glyph colour'],
   ['zXY',   '$z + two different colour letters (e.g. $zuh) renders a top-to-bottom gradient from the first colour to the second. same-letter pairs are not valid'],
   ['xXY',   '$x + two different colour letters (e.g. $xuh) alternates glyph colour by row: first colour on row 1, second on row 2, and so on down the grid. same-letter pairs are not valid'],
@@ -807,28 +802,35 @@ engine.register('back', () => {
   animatePattern(indices);
 });
 
-// ---- $&1 .. $&6 ----
-const COL_EXPANSIONS = { '2': 24, '3': 36, '4': 48, '5': 60, '6': 72 };
-
-function expandColsTo(targetCols) {
+// ---- $#aNN / $#sNN (add / subtract columns, NN = 00..99) ----
+function setCols(targetCols) {
+  const t = Math.min(MAX_COLS, Math.max(MIN_COLS, targetCols | 0));
+  if (t === cols) return;                       // 0 added / 0 removed / already clamped
   const home = cursorIdx;
-  if (cols !== DEFAULT_COLS) {
-    echoSpan(home, home + 2, '#no');
-    return;
-  }
-  renderGrid({ cols: targetCols, preserve: true });
-  setCursor(home);
+  renderGrid({ cols: t, preserve: true });
+  setCursor(Math.min(home, total - 1));         // keep the cursor index legal after a shrink
 }
 
-for (const [key, targetCols] of Object.entries(COL_EXPANSIONS)) {
-  engine.register('&' + key, () => expandColsTo(targetCols));
+for (let n = 0; n <= 99; n++) {
+  const nn = String(n).padStart(2, '0');
+  engine.register('#a' + nn, () => {
+    const home = cursorIdx;
+    if (n === 0) {
+      echoSpan(home, home + '# no u'.length - 1, '# no u');
+      return;
+    }
+    setCols(cols + n);
+  });
+  engine.register('#s' + nn, () => {
+    const home = cursorIdx;
+    if (n === 0) {
+      echoSpan(home, home + '# whatd you say about ma mama?'.length - 1,
+               '# whatd you say about ma mama?');
+      return;
+    }
+    setCols(cols - n);
+  });
 }
-
-engine.register('&1', () => {
-  if (cols === DEFAULT_COLS) return;
-  renderGrid({ cols: DEFAULT_COLS, preserve: true });
-  setCursor(Math.min(cursorIdx, total - 1));
-});
 
 // ---- solid colour keywords ($r .. $k, including $a amber and $q aqua) ----
 for (const key of COLOR_KEYS) {
@@ -854,7 +856,7 @@ for (const a of COLOR_KEYS) {
 // ---- persistence constants ----
 const KEEP_KEY = 'griddy.keep.v1';
 const BEAM_TAG = 'g=';
-const SHAPE_RE = /^(\d{1,3})x(\d{1,3}):/;
+const SHAPE_RE = /^(\d{1,4})x(\d{1,3}):/;
 
 // ---- $resile: deep reset of the whole grid presentation ----
 engine.register('resile', () => {
@@ -943,7 +945,7 @@ function decodeState(raw) {
   const m = SHAPE_RE.exec(raw);
   if (!m) return { cols: DEFAULT_COLS, rows: DEFAULT_ROWS, text: raw };
   return {
-    cols: Math.min(MAX_COLS, Math.max(1, parseInt(m[1], 10))),
+    cols: Math.min(MAX_COLS, Math.max(MIN_COLS, parseInt(m[1], 10))),
     rows: Math.min(MAX_ROWS, Math.max(1, parseInt(m[2], 10))),
     text: raw.slice(m[0].length)
   };
@@ -999,6 +1001,13 @@ fileIn.addEventListener('cancel', setBorder);
 // ================= snapshot renderer =================
 const SNAP_CELL  = 28;
 const SNAP_SCALE = 2;
+const SNAP_MAX_DIM = 16384;   // stay under hard per-side canvas limits
+
+// effective export scale: SNAP_SCALE unless the grid is so large it would
+// overflow the canvas limit (at the 111-column cap this resolves to SNAP_SCALE)
+function snapScale() {
+  return Math.min(SNAP_SCALE, SNAP_MAX_DIM / (SNAP_CELL * Math.max(cols, rows)));
+}
 
 // --- shadow recipes, kept in lockstep with the CSS text-shadow rules ---
 // default (no image): light dark outline + halo
@@ -1020,10 +1029,11 @@ const GLOW_BLOOM = [
   { blur: 14, alpha: 0.55 },
   { blur: 30, alpha: 0.30 }
 ];
-const OUTLINE_W = 1.6;   // ring half-width in device px before SNAP_SCALE
+const OUTLINE_W = 1.6;   // ring half-width in device px before scale
 
 function renderGridCanvas() {
-  const S = SNAP_CELL * SNAP_SCALE;
+  const SC = snapScale();
+  const S = SNAP_CELL * SC;
   const W = cols * S, H = rows * S;
   const cv = document.createElement('canvas');
   cv.width = W; cv.height = H;
@@ -1048,7 +1058,7 @@ function renderGridCanvas() {
   }
 
   if (!nolines) {
-    const lw   = peeped ? 2 * SNAP_SCALE : SNAP_SCALE;
+    const lw   = peeped ? 2 * SC : SC;
     const lcol = peeped ? 'rgba(5,8,12,.85)' : 'rgba(150,170,190,.08)';
     ctx.strokeStyle = lcol;
     ctx.lineWidth = lw;
@@ -1080,7 +1090,7 @@ function renderGridCanvas() {
       ctx.shadowColor   = 'transparent';
       ctx.shadowBlur    = 0;
       ctx.shadowOffsetY = 0;
-      ctx.lineWidth     = SNAP_SCALE;          // 1 CSS px at SNAP_SCALE
+      ctx.lineWidth     = SC;                  // 1 CSS px at export scale
       ctx.strokeStyle   = '#ffab2e';           // = --amber
       ctx.strokeText(ch, x, y);
       ctx.fillStyle = col;
@@ -1090,7 +1100,7 @@ function renderGridCanvas() {
       ctx.fillStyle = col;
       for (const l of GLOW_BLOOM) {
         ctx.shadowColor   = `rgba(232,216,183,${l.alpha})`;
-        ctx.shadowBlur    = l.blur * SNAP_SCALE;
+        ctx.shadowBlur    = l.blur * SC;
         ctx.shadowOffsetY = 0;
         ctx.fillText(ch, x, y);
       }
@@ -1103,8 +1113,8 @@ function renderGridCanvas() {
       ctx.fillStyle = '#000';
       for (const l of (peeped ? HALO_PEEP : HALO_DEFAULT)) {
         ctx.shadowColor   = `rgba(0,0,0,${l.alpha})`;
-        ctx.shadowBlur    = l.blur * SNAP_SCALE;
-        ctx.shadowOffsetY = l.dy * SNAP_SCALE;
+        ctx.shadowBlur    = l.blur * SC;
+        ctx.shadowOffsetY = l.dy * SC;
         ctx.fillText(ch, x, y);
       }
       // 2. solid dark outline ring, drawn over the halo
@@ -1113,7 +1123,7 @@ function renderGridCanvas() {
       ctx.shadowOffsetY = 0;
       ctx.lineJoin      = 'round';
       ctx.lineCap       = 'round';
-      ctx.lineWidth     = OUTLINE_W * SNAP_SCALE;
+      ctx.lineWidth     = OUTLINE_W * SC;
       ctx.strokeStyle   = '#000';
       ctx.strokeText(ch, x, y);
       // 3. glyph on top
