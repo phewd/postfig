@@ -618,12 +618,23 @@ function glowCell(i) {
   cell.classList.add('glow');
 }
 
+// Echo text across cells a..b, hold, then put back whatever was there.
+// The restore is essential: an echo that is LONGER than the keyword that
+// triggered it (e.g. $# -> "# 12", $#s00 -> "# whatd you say about ma mama?")
+// spills onto neighbouring cells, and those must survive intact.
 async function echoSpan(a, b, text, { perCell = 60, hold = 300 } = {}) {
   cancelChore();
   const runId = choreRun;
   choreBusy = true;
   const chars = Array.from(text);
   const n = Math.min(chars.length, b - a + 1);
+
+  // snapshot the cells we are about to cover
+  const saved = [];
+  for (let k = 0; k < n; k++) {
+    const i = a + k;
+    saved.push((i >= 0 && i < total) ? vals[i] : '');
+  }
 
   for (let k = 0; k < n; k++) {
     const i = a + k;
@@ -637,7 +648,7 @@ async function echoSpan(a, b, text, { perCell = 60, hold = 300 } = {}) {
   for (let k = 0; k < n; k++) {
     const i = a + k;
     if (i < 0 || i >= total) continue;
-    setVal(i, '');
+    setVal(i, saved[k]);            // restore the underlying glyphs
     glowCell(i);
     if (!await choreSleep(perCell, runId)) return;
   }
@@ -664,6 +675,25 @@ async function animatePattern(indices, { perCell = 55, hold = 350 } = {}) {
     if (!await choreSleep(perCell, runId)) return;
   }
   choreBusy = false;
+}
+
+// writes text into consecutive cells starting at `start`, glow per cell,
+// and LEAVES the glyphs in place (no clearing phase). Used by $wiki.
+// perCell is 7.5ms — six times faster than the original 45ms pass.
+async function typeIn(start, text, { perCell = 7.5 } = {}) {
+  cancelChore();
+  const runId = choreRun;
+  choreBusy = true;
+  const chars = Array.from(text);
+  for (let k = 0; k < chars.length; k++) {
+    const i = start + k;
+    if (i >= total) break;
+    setVal(i, chars[k]);
+    glowCell(i);
+    if (!await choreSleep(perCell, runId)) return false;
+  }
+  choreBusy = false;
+  return true;
 }
 
 // ================= background image plumbing =================
@@ -717,6 +747,8 @@ const KEYWORD_DOCS = [
   ['#',     'echo the current column count into the grid as "# N"'],
   ['#aNO',  'add NN columns, NN being any two-digit number 00–99 (e.g. $#a05 adds five), capped at 111 columns; echoes the new column total; $#a00 adds nothing and echoes # no u'],
   ['#sNO',  'subtract NN columns, NN being any two-digit number 00–99 (e.g. $#s12 removes twelve), floored at 1 column; echoes the new column total; $#s00 subtracts nothing and echoes # whatd you say about ma mama?'],
+  ['wiki',  'fetch a random Wikipedia article, take a random stretch of its plain text as long as the grid has cells, and write it into the grid one letter at a time; remembers the article URL and copies it to the clipboard'],
+  ['link',  'copy the URL of the last $wiki article to the clipboard'],
   ['colors', COLOR_KEYS.map(k => `$${k} = ${PALETTE[k].name}`).join(', ') + ' — set a solid glyph colour'],
   ['zXY',   '$z + two different colour letters (e.g. $zuh) renders a top-to-bottom gradient from the first colour to the second. same-letter pairs are not valid'],
   ['xXY',   '$x + two different colour letters (e.g. $xuh) alternates glyph colour by row: first colour on row 1, second on row 2, and so on down the grid. same-letter pairs are not valid'],
@@ -847,6 +879,80 @@ engine.register('#', () => {
   const start = Math.min(cursorIdx, total - 1);
   const msg = '# ' + cols;
   echoSpan(start, start + msg.length - 1, msg);
+});
+
+// ---- $wiki / $link : random Wikipedia plain text into the grid ----
+let lastURL = '';
+
+async function copyText(text) {
+  try {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+  } catch (err) { /* fall through */ }
+  try {
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.style.cssText = 'position:fixed;opacity:0';
+    document.body.appendChild(ta);
+    ta.select();
+    const ok = document.execCommand('copy');
+    ta.remove();
+    return ok;
+  } catch (err) { return false; }
+}
+
+async function fetchRandomWiki() {
+  const api = 'https://en.wikipedia.org/w/api.php';
+  const r1 = await fetch(`${api}?action=query&list=random&rnnamespace=0&rnlimit=1&format=json&formatversion=2&origin=*`);
+  if (!r1.ok) throw new Error('random failed');
+  const j1 = await r1.json();
+  const pick = j1 && j1.query && j1.query.random && j1.query.random[0];
+  if (!pick) throw new Error('no random page');
+
+  const title = pick.title;
+  const r2 = await fetch(
+    `${api}?action=query&prop=extracts%7Cinfo&inprop=url&explaintext=1` +
+    `&titles=${encodeURIComponent(title)}&format=json&formatversion=2&origin=*`);
+  if (!r2.ok) throw new Error('extract failed');
+  const j2 = await r2.json();
+  const page = j2 && j2.query && j2.query.pages && j2.query.pages[0];
+  const url = (page && page.fullurl) ||
+    ('https://en.wikipedia.org/wiki/' + encodeURIComponent(title.replace(/ /g, '_')));
+  return { title, text: (page && page.extract) || '', url };
+}
+
+engine.register('wiki', async () => {
+  const home = Math.min(cursorIdx, total - 1);
+  let info;
+  try {
+    info = await fetchRandomWiki();
+  } catch (err) {
+    echoSpan(home, home + 4, '#nope');
+    return;
+  }
+  if (info.url) {
+    lastURL = info.url;
+    copyText(lastURL);
+  }
+  const clean = info.text.replace(/\s+/g, ' ').trim();
+  const chars = Array.from(clean);
+  if (!chars.length) return;
+
+  let chunk;
+  if (chars.length <= total) {
+    chunk = chars.join('');
+  } else {
+    const st = Math.floor(Math.random() * (chars.length - total + 1));
+    chunk = chars.slice(st, st + total).join('');
+  }
+  await typeIn(0, chunk);
+});
+
+engine.register('link', async () => {
+  if (!lastURL) return;
+  await copyText(lastURL);
 });
 
 // ---- solid colour keywords ($r .. $k, including $a amber and $q aqua) ----
