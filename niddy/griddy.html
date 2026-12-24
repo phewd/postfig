@@ -258,6 +258,14 @@ function engageGrid(i) {
 
 function resetToOrigin(){ engageGrid(0); }
 
+// wipe every glyph immediately (no animation)
+function clearAllGlyphs() {
+  for (let i = 0; i < total; i++) {
+    if (cells[i]) cells[i].classList.remove('glow');
+    setVal(i, '');
+  }
+}
+
 // ================= palette =================
 // single source of truth for colour and its keyword handle (20 entries)
 // 'a' = amber (the default glyph colour); aqua now lives on 'q'.
@@ -696,6 +704,57 @@ async function typeIn(start, text, { perCell = 7.5 } = {}) {
   return true;
 }
 
+// echo function: fills EVERY row of the grid with `text`, per cell,
+// leaving the glyphs in place. Returns false if the chore was cancelled.
+async function echoRows(text, { perCell = 6 } = {}) {
+  cancelChore();
+  const runId = choreRun;
+  choreBusy = true;
+  const chars = Array.from(text);
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      const i = r * cols + c;
+      setVal(i, c < chars.length ? chars[c] : '');
+      glowCell(i);
+      if (!await choreSleep(perCell, runId)) return false;
+    }
+  }
+  choreBusy = false;
+  return true;
+}
+
+// a falling-star asterisk down one column, top row to bottom row.
+// Each step lights the next cell and empties the one above it; the last
+// asterisk is emptied too, so nothing is left behind.
+async function fallStar(col = 7, { step = 45, hold = 220 } = {}) {
+  cancelChore();
+  const runId = choreRun;
+  choreBusy = true;
+  if (col >= cols) col = cols - 1;
+
+  for (let r = 0; r < rows; r++) {
+    const i = r * cols + col;
+    if (i >= total) break;
+    if (r > 0) {
+      const prev = (r - 1) * cols + col;
+      setVal(prev, '');
+      glowCell(prev);
+    }
+    setVal(i, '*');
+    glowCell(i);
+    if (!await choreSleep(step, runId)) return false;
+  }
+  if (!await choreSleep(hold, runId)) return false;
+
+  const last = (rows - 1) * cols + col;
+  if (last >= 0 && last < total) {
+    setVal(last, '');
+    glowCell(last);
+  }
+  choreBusy = false;
+  return true;
+}
+
 // ================= background image plumbing =================
 let imageActive = false;
 let bareTimer   = null;
@@ -749,6 +808,7 @@ const KEYWORD_DOCS = [
   ['#sNO',  'subtract NN columns, NN being any two-digit number 00–99 (e.g. $#s12 removes twelve), floored at 1 column; echoes the new column total; $#s00 subtracts nothing and echoes # whatd you say about ma mama?'],
   ['wiki',  'fetch a random Wikipedia article, take a random stretch of its plain text as long as the grid has cells, and write it into the grid one letter at a time; remembers the article URL and copies it to the clipboard'],
   ['link',  'copy the URL of the last $wiki article to the clipboard'],
+  ['rock',  'scan the grid for a 5-digit zip code (default 96148), reset to 12x24 if needed, run the Weather Rock asterisk fall, then pull current and next-day conditions for that zip from Zippopotam.us and Open-Meteo and print them row by row, with em-dash bars under the Today and Tomrw headings'],
   ['colors', COLOR_KEYS.map(k => `$${k} = ${PALETTE[k].name}`).join(', ') + ' — set a solid glyph colour'],
   ['zXY',   '$z + two different colour letters (e.g. $zuh) renders a top-to-bottom gradient from the first colour to the second. same-letter pairs are not valid'],
   ['xXY',   '$x + two different colour letters (e.g. $xuh) alternates glyph colour by row: first colour on row 1, second on row 2, and so on down the grid. same-letter pairs are not valid'],
@@ -953,6 +1013,222 @@ engine.register('wiki', async () => {
 engine.register('link', async () => {
   if (!lastURL) return;
   await copyText(lastURL);
+});
+
+// =====================================================================
+// $rock — weather for a 5-digit zip found in the grid (default 96148)
+// =====================================================================
+const ROCK_ZIP_DEFAULT = '96148';
+
+// WMO weather_code -> typical 12-char description
+const WEATHER_CODES = {
+  0:  'Clear Sky',
+  1:  'Mainly Clear',
+  2:  'Partly Cloud',
+  3:  'Overcast',
+  45: 'Fog',
+  48: 'Rime Fog',
+  51: 'Lt Drizzle',
+  53: 'Drizzle',
+  55: 'Hvy Drizzle',
+  56: 'Frz Drizzle',
+  57: 'Hvy Frz Drzl',
+  61: 'Slight Rain',
+  63: 'Rain',
+  65: 'Heavy Rain',
+  66: 'Frz Rain',
+  67: 'Hvy Frz Rain',
+  71: 'Slight Snow',
+  73: 'Snow',
+  75: 'Heavy Snow',
+  77: 'Snow Grains',
+  80: 'Rain Showers',
+  81: 'Mod Showers',
+  82: 'Hvy Showers',
+  85: 'Snow Showers',
+  86: 'Hvy Snow Shw',
+  95: 'Thunderstorm',
+  96: 'Storm + Hail',
+  99: 'Heavy Hail'
+};
+const WX_SNOW = [71, 73, 75, 77, 85, 86];
+const WX_RAIN = [51, 53, 55, 56, 57, 61, 63, 65, 66, 67, 80, 81, 82];
+const WX_HAIL = [96, 99];
+
+const wxLabel = code => (WEATHER_CODES[code] || 'Unknown').slice(0, 12);
+
+// Three-character numeric field, right-aligned with leading blanks. The blank
+// cell(s) are simply left empty in the grid, so a three-digit datum (102, -12)
+// drops straight in without shifting the rest of the row.
+function fmt3(v) {
+  let n = Math.round(Number(v));
+  if (!isFinite(n)) n = 0;
+  n = Math.max(-99, Math.min(999, n));
+  return String(n).padStart(3, ' ');
+}
+
+// "2026-12-23T18:32" -> "1832"
+function hhmm(iso) {
+  const m = /T(\d{2}):(\d{2})/.exec(String(iso || ''));
+  return m ? (m[1] + m[2]) : '----';
+}
+// 18 -> "06PM", 0 -> "12AM", 12 -> "12PM"
+function to12(h) {
+  const hh = (h % 12) || 12;
+  return String(hh).padStart(2, '0') + (h >= 12 ? 'PM' : 'AM');
+}
+const numOr = (v, fb) => (typeof v === 'number' && isFinite(v)) ? v : fb;
+const pickAt = (arr, i, fb) => (arr && arr[i] !== undefined && arr[i] !== null) ? arr[i] : fb;
+
+// scan every row for a standalone run of exactly five digits
+function findZip() {
+  for (let r = 0; r < rows; r++) {
+    let line = '';
+    for (let c = 0; c < cols; c++) line += (vals[r * cols + c] || ' ');
+    const m = line.match(/(?:^|\D)(\d{5})(?!\d)/);
+    if (m) return m[1];
+  }
+  return null;
+}
+
+// print a plain string across row r, column 0 onward. Blank characters are
+// written as truly empty cells (they act as the padding slots).
+function printRow(r, text) {
+  if (r < 0 || r >= rows) return;
+  const chars = Array.from(String(text));
+  for (let c = 0; c < cols && c < chars.length; c++) {
+    setVal(r * cols + c, chars[c] === ' ' ? '' : chars[c]);
+  }
+}
+
+// a full-width bar of em-dashes across row r
+const ROCK_BAR = '\u2014';
+function printRowBar(r) {
+  printRow(r, ROCK_BAR.repeat(cols));
+}
+
+function rockCondLine(code, pop, hhdt) {
+  if (WX_SNOW.indexOf(code) >= 0) return `SNOW ${hhdt}`;
+  if (WX_RAIN.indexOf(code) >= 0) return `RAIN ${hhdt}`;
+  if (WX_HAIL.indexOf(code) >= 0) return `HAIL ${hhdt}`;
+  return `CHoP: ${fmt3(pop)}%`;
+}
+
+function buildRockWeather(zip, w) {
+  const cur = w.current || {};
+  const h   = w.hourly  || {};
+  const d   = w.daily   || {};
+
+  const times = h.time || [];
+  const curKey = String(cur.time || '').slice(0, 13);
+  let idx = times.findIndex(t => String(t).slice(0, 13) === curKey);
+  if (idx < 0) idx = 0;
+  const laterIdx = Math.min(idx + 6, Math.max(times.length - 1, 0));
+
+  let laterHour = 0;
+  if (times.length) {
+    const parsed = parseInt(String(times[laterIdx]).slice(11, 13), 10);
+    if (isFinite(parsed)) laterHour = parsed;
+  }
+  const laterDT = to12(laterHour);
+
+  const code      = numOr(cur.weather_code, numOr(pickAt(d.weather_code, 0, 0), 0));
+  const temp      = numOr(cur.temperature_2m, 0);
+  const feels     = numOr(cur.apparent_temperature, temp);
+  const wind      = numOr(cur.wind_speed_10m, 0);
+  const pop       = numOr(pickAt(h.precipitation_probability, idx, 0), 0);
+  const laterTemp = numOr(pickAt(h.temperature_2m, laterIdx, temp), temp);
+
+  const tomCode = numOr(pickAt(d.weather_code, 1, code), code);
+  const tHi     = numOr(pickAt(d.temperature_2m_max, 1, temp), temp);
+  const tWind   = numOr(pickAt(d.wind_speed_10m_max, 1, wind), wind);
+  const tPop    = numOr(pickAt(d.precipitation_probability_max, 1, 0), 0);
+
+  return {
+    zip,
+    todayLabel: wxLabel(code),
+    tomLabel:   wxLabel(tomCode),
+    temp, feels, wind, pop,
+    laterTemp, laterDT,
+    condLine: rockCondLine(code, pop, laterDT),
+    sunset:   hhmm(pickAt(d.sunset, 0, '')),
+    sunrise2: hhmm(pickAt(d.sunrise, 1, '')),
+    tHi, tWind, tPop
+  };
+}
+
+async function fetchRockWeather(zip) {
+  const zr = await fetch(`https://api.zippopotam.us/us/${encodeURIComponent(zip)}`);
+  if (!zr.ok) throw new Error('zip lookup failed');
+  const zj = await zr.json();
+  const place = zj && zj.places && zj.places[0];
+  if (!place) throw new Error('no place for zip');
+
+  const lat = place.latitude, lon = place.longitude;
+  const api = 'https://api.open-meteo.com/v1/forecast'
+    + `?latitude=${encodeURIComponent(lat)}&longitude=${encodeURIComponent(lon)}`
+    + '&current=temperature_2m,apparent_temperature,weather_code,wind_speed_10m'
+    + '&hourly=temperature_2m,precipitation_probability'
+    + '&daily=weather_code,temperature_2m_max,wind_speed_10m_max,'
+    + 'precipitation_probability_max,sunrise,sunset'
+    + '&temperature_unit=fahrenheit&wind_speed_unit=mph'
+    + '&timezone=auto&forecast_days=2';
+
+  const wr = await fetch(api);
+  if (!wr.ok) throw new Error('weather fetch failed');
+  return buildRockWeather(zip, await wr.json());
+}
+
+function printRockWeather(d) {
+  printRow(0,     `Today @${d.zip}`);
+  printRowBar(1);
+  printRow(2,     d.todayLabel);
+  printRow(4,     `${fmt3(d.temp)}° FL ${fmt3(d.feels)}°`);
+  printRow(6,     `Wind:${fmt3(d.wind)} mph`);
+  printRow(8,     d.condLine);
+  printRow(10,    `${d.laterDT}: ${fmt3(d.laterTemp)}°`);
+  printRow(12,    `Sunset: ${d.sunset}`);
+  // a13 blank, a14 blank (row inserted after a13)
+  printRow(15,    `Tomrw @${d.zip}`);
+  printRowBar(16);
+  printRow(17,    d.tomLabel);              // swapped: tomorrow label now above sunrise
+  printRow(19,    `Sunrse: ${d.sunrise2}`);
+  printRow(21,    `${fmt3(d.tHi)}° ${fmt3(d.tWind)} mph`);
+  printRow(23,    `CHoP: ${fmt3(d.tPop)}%`);
+}
+
+engine.register('rock', async () => {
+  // 1. read a 5-digit zip out of the grid BEFORE anything is wiped
+  const zip = findZip() || ROCK_ZIP_DEFAULT;
+
+  // 2. force the 12x24 shape if needed (renderGrid clears every glyph)
+  if (cols !== DEFAULT_COLS || rows !== DEFAULT_ROWS) {
+    renderGrid({ cols: DEFAULT_COLS, rows: DEFAULT_ROWS, preserve: false });
+    setCursor(0);
+  }
+
+  // 3. start the network work immediately — it runs alongside the animation
+  const dataP = fetchRockWeather(zip).catch(() => null);
+
+  // 4. animation: fill every row with "Weather Rock", then let the asterisk fall
+  if (!await echoRows('Weather Rock')) return;
+  if (!await fallStar(7)) return;
+
+  // 5. wait for the data, then clear the grid and print the report
+  const token = choreRun;
+  const data = await dataP;
+  if (token !== choreRun) return;        // user typed / cleared while we waited
+
+  clearAllGlyphs();
+  if (!data) {
+    printRow(0, `Today @${zip}`);
+    printRowBar(1);
+    printRow(2, 'NO DATA');
+    setCursor(0);
+    return;
+  }
+  printRockWeather(data);
+  setCursor(0);
 });
 
 // ---- solid colour keywords ($r .. $k, including $a amber and $q aqua) ----
