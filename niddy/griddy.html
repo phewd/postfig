@@ -1024,7 +1024,7 @@ const ROCK_ZIP_DEFAULT = '96148';
 const WEATHER_CODES = {
   0:  'Clear Sky',
   1:  'Mainly Clear',
-  2:  'Partly Cloud',
+  2:  'Prtly Cloudy',
   3:  'Overcast',
   45: 'Fog',
   48: 'Rime Fog',
@@ -1108,9 +1108,9 @@ function printRowBar(r) {
 }
 
 function rockCondLine(code, pop, hhdt) {
-  if (WX_SNOW.indexOf(code) >= 0) return `SNOW ${hhdt}`;
-  if (WX_RAIN.indexOf(code) >= 0) return `RAIN ${hhdt}`;
-  if (WX_HAIL.indexOf(code) >= 0) return `HAIL ${hhdt}`;
+  if (WX_SNOW.indexOf(code) >= 0) return `SNOW > ${hhdt}`;
+  if (WX_RAIN.indexOf(code) >= 0) return `RAIN > ${hhdt}`;
+  if (WX_HAIL.indexOf(code) >= 0) return `HAIL > ${hhdt}`;
   return `CHoP: ${fmt3(pop)}%`;
 }
 
