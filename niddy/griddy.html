@@ -7,7 +7,7 @@
 <style>
 :root{
   --bg:#0c0e11;
-  --amber:#ffab2e;
+  --amber:#fca40c;
   --line:rgba(150,170,190,.08);
   --frame:#7a1a1a;
   --btn:#15181d;
@@ -127,7 +127,7 @@ body{
     0 0 14px rgba(232,216,183,.55),
     0 0 30px rgba(232,216,183,.30);
 }
-/* '$bling': no shadow, no bloom — a thin solid amber (#ffab2e) outline around
+/* '$bling': no shadow, no bloom — a thin solid amber (#fca40c) outline around
    each glyph. paint-order keeps the stroke behind the fill so the glyph body
    keeps its painted colour. Must come after glowtext/peeped to win on equal
    specificity. Mirrored by the canvas renderer. */
@@ -268,18 +268,18 @@ function clearAllGlyphs() {
 
 // ================= palette =================
 // single source of truth for colour and its keyword handle (20 entries)
-// 'a' = amber (the default glyph colour); aqua now lives on 'q'.
+// 'a' = amber (the default glyph colour); aqua now lives on 'q'. amber, old #fca40c
 const PALETTE = {
   r:{name:'griddy red',   hex:'#7a1a1a'},  u:{name:'soft blue',     hex:'#6b9bb0'},
   g:{name:'griddy green', hex:'#27ae60'},  o:{name:'true orange',   hex:'#ce5c00'},
   p:{name:'purple',       hex:'#6b3488'},  m:{name:'magenta',       hex:'#f70cbc'},
   d:{name:'dark grey',    hex:'#2b2b2b'},  w:{name:'white',         hex:'#F4EEE0'},
-  n:{name:'vibe green',   hex:'#587c02'},  y:{name:'youth yellow',  hex:'#fca40c'},
+  n:{name:'vibe green',   hex:'#587c02'},  y:{name:'youth yellow',  hex:'#d08117'},
   h:{name:'vibe pink',    hex:'#f92f6c'},  t:{name:'terra nova',    hex:'#d13000'},
   q:{name:'aqua',         hex:'#00B49B'},  v:{name:'darkpurple',    hex:'#8C4C62'},
   c:{name:'cream',        hex:'#e8d8b7'},  b:{name:'brown',         hex:'#6B3E26'},
   s:{name:'strong blue',  hex:'#064F6E'},  l:{name:'lowkey red',    hex:'#C55347'},
-  k:{name:'black',        hex:'#000000'},  a:{name:'amber',         hex:'#ffab2e'}
+  k:{name:'black',        hex:'#000000'},  a:{name:'amber',         hex:'#fca40c'}
 };
 const COLOR_KEYS = Object.keys(PALETTE);
 
@@ -363,7 +363,7 @@ function glyphCssAt(i) {
     return PALETTE[(rowOf(i) % 2 === 0) ? paint.a : paint.b].hex;
   }
   if (paint.mode === 'solid' && PALETTE[paint.a]) return PALETTE[paint.a].hex;
-  return '#ffab2e';                               // default amber
+  return '#fca40c';                               // default amber
 }
 
 function setSolid(key) {
@@ -792,7 +792,7 @@ const KEYWORD_DOCS = [
   ['show',  'show grid lines in all modes'],
   ['glow',  'switch the glyph shadow to a deep cream bloom (#e8d8b7) with no outline, in every mode — lifts dark letters off dark backgrounds'],
   ['wolg',  'restore the default shadow (dark outline + halo, heavier while peeped)'],
-  ['bling', 'remove the glyph shadow/bloom entirely and draw a thin solid amber (#ffab2e) outline around each glyph, with no blur'],
+  ['bling', 'remove the glyph shadow/bloom entirely and draw a thin solid amber (#fca40c) outline around each glyph, with no blur'],
   ['psych', 'cycle the glyph treatment: default dark outline/halo, then cream bloom, then plain amber outline (same three states as $wolg, $glow and $bling)'],
   ['snap',  'snapshot the current state of the grid and save it as a PNG image file'],
   ['yank',  'snapshot the current state of the grid and copy it to the clipboard as an image (falls back to saving a file)'],
@@ -1490,7 +1490,7 @@ function renderGridCanvas() {
       ctx.shadowBlur    = 0;
       ctx.shadowOffsetY = 0;
       ctx.lineWidth     = SC;                  // 1 CSS px at export scale
-      ctx.strokeStyle   = '#ffab2e';           // = --amber
+      ctx.strokeStyle   = '#fca40c';           // = --amber
       ctx.strokeText(ch, x, y);
       ctx.fillStyle = col;
       ctx.fillText(ch, x, y);
