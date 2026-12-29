@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>griddy</title>
+<link rel="stylesheet" href="griddy.css">
+</head>
+<body>
+<div class="stage">
+  <div class="frame radiate" id="frame">
+    <div class="bgLayer" id="bgLayer"></div>
+    <div class="gridsWrap"><div class="grids" id="grids"></div></div>
+  </div>
+  <div class="panels">
+    <div class="row">
+      <button id="copyBtn">copy</button>
+      <button id="clearBtn">clear</button>
+      <button id="loadBtn">load</button>
+    </div>
+    <div id="loader">
+      <textarea id="paste" placeholder="Paste text here. Lines fill the grid, 12 chars per row."></textarea>
+      <button id="submitLoad">submit</button>
+    </div>
+  </div>
+</div>
+<input type="file" id="fileIn" accept="image/*" hidden>
+<input type="text" id="cap" autocomplete="off" autocapitalize="off"
+       autocorrect="off" spellcheck="false" aria-label="grid capture input">
+<script src="griddy.js"></script>
+</body>
+</html>

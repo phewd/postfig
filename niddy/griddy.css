@@ -1,0 +1,192 @@
+/* =========================================================================
+   griddy.css — all presentation for griddy.
+   Paired with index.html (markup) and griddy.js (engine).
+   Colour sources of truth that JS also needs (amber, frame red, black, ...)
+   live in the PALETTE object in griddy.js; the matching custom properties
+   below are kept manually in sync with it.
+   ========================================================================= */
+
+:root{
+  --bg:#0c0e11;
+  --amber:#fca40c;                 /* = PALETTE.a */
+  --line:rgba(150,170,190,.08);
+  --frame:#7a1a1a;                 /* = PALETTE.r */
+  --btn:#15181d;
+  --btn-edge:#2a2f37;
+  --rows:24;
+  --cols:12;
+  --cell:max(20px, min(28px,
+    calc((100vh - 220px) / var(--rows)),
+    calc((100vw - 40px) / var(--cols))));
+  --cell:max(20px, min(28px,
+    calc((100dvh - 220px) / var(--rows)),
+    calc((100vw - 40px) / var(--cols))));
+}
+/* 'fits' size steps — on body so the control panel shrinks with the grid */
+body.sz1{--cell:24px}
+body.sz2{--cell:21px}
+
+*{box-sizing:border-box;margin:0;padding:0}
+html{height:100%}
+body{
+  min-height:100vh;
+  min-height:100dvh;
+  overflow:auto;
+  background:var(--bg);
+  font-family:"Cascadia Code","Cascadia Mono","Consolas","Menlo","Liberation Mono",monospace;
+  display:flex;align-items:center;justify-content:center;
+}
+.stage{display:flex;flex-direction:column;align-items:center;gap:12px;padding:10px 0}
+
+.frame{
+  --peep-dim:.37;
+  position:relative;
+  border:2px solid var(--frame);
+  outline:0 solid transparent;
+  transition:border-color .25s ease;
+}
+.frame.radiate{animation:glowCycle 4s ease-in-out infinite}
+@keyframes glowCycle{
+  0%,100%{outline-offset:2px;outline-color:rgba(24,210,175,.35)}
+  50%{outline-offset:14px;outline-color:rgba(24,210,175,.1)}
+}
+
+/* ---- border states of the pattern engine ---- */
+.frame.peeped{border-color:#000}
+.frame.match{border-color:#27ae60}
+.frame.armed{
+  border-color:#6b3488;                        /* = PALETTE.p purple */
+  animation:armGlow 2.2s ease-in-out infinite;
+}
+@keyframes armGlow{
+  0%,100%{box-shadow:0 0 14px 2px rgba(140,76,98,.20),0 0 34px 10px rgba(140,76,98,.08)}
+  50%{box-shadow:0 0 26px 6px rgba(140,76,98,.36),0 0 68px 26px rgba(140,76,98,.16)}
+}
+
+/* ---- image behind the grid (the grid is a window) ---- */
+.bgLayer{
+  position:absolute;inset:0;
+  background:center / cover no-repeat;
+  opacity:.5;
+  pointer-events:none;
+  transition:opacity .25s ease;
+}
+.frame.peeped .bgLayer{opacity:var(--peep-dim)}
+.frame.peeped.bare .bgLayer{opacity:0}
+
+/* ---- grid: passive cell divs (Tier 2 hidden-input architecture) ---- */
+.gridsWrap{display:flex;overflow-x:auto;max-width:calc(100vw - 24px);padding-bottom:2px;position:relative}
+.grids{display:flex;margin:0 auto}
+.grid{
+  display:grid;
+  grid-auto-rows:var(--cell);
+  border-left:1px solid var(--line);
+  border-top:1px solid var(--line);
+  touch-action:manipulation;
+  -webkit-tap-highlight-color:transparent;
+}
+.grid .cell{
+  width:var(--cell);height:var(--cell);
+  background:transparent;border:none;
+  border-right:1px solid var(--line);
+  border-bottom:1px solid var(--line);
+  /* live glyph colour: --glyph is the current single colour, default amber. */
+  color:var(--glyph, var(--amber));
+  /* default shadow: dark outline + soft halo, so glyphs keep contrast on any
+     background even with no image loaded. Mirrored by the canvas renderer. */
+  text-shadow:
+    0 0 3px rgba(0,0,0,.90),
+    0 1px 6px rgba(0,0,0,.80);
+  font:calc(var(--cell) * 0.79)/var(--cell)
+    "Cascadia Code","Cascadia Mono","Consolas","Menlo","Liberation Mono",monospace;
+  text-align:center;
+  display:flex;align-items:center;justify-content:center;
+  padding:0 0 calc(var(--cell) * 0.06) 0;
+  user-select:none;cursor:default;
+}
+.frame.peeped .grid{
+  border-left:2px solid rgba(5,8,12,.85);
+  border-top:2px solid rgba(5,8,12,.85);
+}
+.frame.peeped .grid .cell{
+  border-right:2px solid rgba(5,8,12,.85);
+  border-bottom:2px solid rgba(5,8,12,.85);
+  /* heavier dark halo when a photo sits behind the grid */
+  text-shadow:
+    0 0 3px rgba(0,0,0,1),
+    0 0 7px rgba(0,0,0,1),
+    0 1px 3px rgba(0,0,0,.98),
+    0 0 14px rgba(0,0,0,.85),
+    0 0 22px rgba(0,0,0,.65);
+}
+/* '$glow': NO outline any more — just a deepened cream bloom so dark glyphs
+   still pop against a dark page. Must come after the peeped rule so it wins
+   on equal specificity. Mirrored by the canvas renderer. */
+.frame.glowtext .grid .cell{
+  text-shadow:
+    0 0  6px rgba(232,216,183,.85),
+    0 0 14px rgba(232,216,183,.55),
+    0 0 30px rgba(232,216,183,.30);
+}
+/* '$bling': no shadow, no bloom — a thin solid amber (#fca40c) outline around
+   each glyph. paint-order keeps the stroke behind the fill so the glyph body
+   keeps its painted colour. Must come after glowtext/peeped to win on equal
+   specificity. Mirrored by the canvas renderer. */
+.frame.blingtext .grid .cell{
+  text-shadow:none;
+  -webkit-text-stroke:1px var(--amber);
+  paint-order:stroke fill;
+}
+.frame.nolines .grid{border-left-color:transparent;border-top-color:transparent}
+.frame.nolines .grid .cell{border-right-color:transparent;border-bottom-color:transparent}
+.grid .cell.glow{animation:cellGlow 120ms ease-out}
+@keyframes cellGlow{
+  0%{
+    box-shadow:inset 0 0 0 1px color-mix(in srgb, var(--frame) 75%, transparent);
+    text-shadow:0 0 8px color-mix(in srgb, var(--frame) 85%, transparent);
+  }
+  100%{
+    box-shadow:inset 0 0 0 1px transparent;
+    text-shadow:0 0 8px transparent;
+  }
+}
+
+.grid .cell.cur{position:relative;z-index:2}
+.grid .cell.cur::after{
+  content:"";
+  position:absolute;
+  inset:calc(var(--cell) * 0.10);
+  pointer-events:none;
+  --cx:var(--frame);
+  --ct:1px;
+  background:
+    linear-gradient(var(--cx),var(--cx)) center / var(--ct) 100% no-repeat,
+    linear-gradient(var(--cx),var(--cx)) center / 100% var(--ct) no-repeat;
+}
+
+#cap{
+  position:fixed;top:0;left:0;
+  width:1px;height:1px;
+  opacity:0;border:none;padding:0;margin:0;
+  background:transparent;color:transparent;caret-color:transparent;
+  font-size:16px;z-index:-1;
+}
+
+.panels{display:flex;flex-direction:column;align-items:center;gap:10px;width:calc(var(--cell) * 12)}
+.row{display:flex;gap:8px;width:100%}
+.row button{flex:1}
+button{
+  font-family:inherit;font-size:12px;letter-spacing:2px;
+  background:var(--btn);color:#c9ced6;
+  border:1px solid var(--btn-edge);
+  padding:6px 4px;cursor:pointer;white-space:nowrap;
+}
+button:hover{background:#1d2229;border-color:#3a414b}
+#loader{display:none;flex-direction:column;gap:8px;align-items:center}
+#loader.show{display:flex}
+#paste{
+  width:min(300px,80vw);height:130px;resize:vertical;
+  background:#111417;color:#c9ced6;border:1px solid var(--btn-edge);
+  font-family:inherit;font-size:13px;padding:8px;outline:none;
+}
+#submitLoad{width:120px}

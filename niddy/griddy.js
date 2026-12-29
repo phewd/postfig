@@ -1,218 +1,19 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>griddy</title>
-<style>
-:root{
-  --bg:#0c0e11;
-  --amber:#fca40c;
-  --line:rgba(150,170,190,.08);
-  --frame:#7a1a1a;
-  --btn:#15181d;
-  --btn-edge:#2a2f37;
-  --rows:24;
-  --cols:12;
-  --cell:max(20px, min(28px,
-    calc((100vh - 220px) / var(--rows)),
-    calc((100vw - 40px) / var(--cols))));
-  --cell:max(20px, min(28px,
-    calc((100dvh - 220px) / var(--rows)),
-    calc((100vw - 40px) / var(--cols))));
-}
-/* 'fits' size steps — on body so the control panel shrinks with the grid */
-body.sz1{--cell:24px}
-body.sz2{--cell:21px}
-
-*{box-sizing:border-box;margin:0;padding:0}
-html{height:100%}
-body{
-  min-height:100vh;
-  min-height:100dvh;
-  overflow:auto;
-  background:var(--bg);
-  font-family:"Cascadia Code","Cascadia Mono","Consolas","Menlo","Liberation Mono",monospace;
-  display:flex;align-items:center;justify-content:center;
-}
-.stage{display:flex;flex-direction:column;align-items:center;gap:12px;padding:10px 0}
-
-.frame{
-  --peep-dim:.37;
-  position:relative;
-  border:2px solid var(--frame);
-  outline:0 solid transparent;
-  transition:border-color .25s ease;
-}
-.frame.radiate{animation:glowCycle 4s ease-in-out infinite}
-@keyframes glowCycle{
-  0%,100%{outline-offset:2px;outline-color:rgba(24,210,175,.35)}
-  50%{outline-offset:14px;outline-color:rgba(24,210,175,.1)}
-}
-
-/* ---- border states of the pattern engine ---- */
-.frame.peeped{border-color:#000}
-.frame.match{border-color:#27ae60}
-.frame.armed{
-  border-color:#6b3488;                        /* = PALETTE.p purple */
-  animation:armGlow 2.2s ease-in-out infinite;
-}
-@keyframes armGlow{
-  0%,100%{box-shadow:0 0 14px 2px rgba(140,76,98,.20),0 0 34px 10px rgba(140,76,98,.08)}
-  50%{box-shadow:0 0 26px 6px rgba(140,76,98,.36),0 0 68px 26px rgba(140,76,98,.16)}
-}
-
-/* ---- image behind the grid (the grid is a window) ---- */
-.bgLayer{
-  position:absolute;inset:0;
-  background:center / cover no-repeat;
-  opacity:.5;
-  pointer-events:none;
-  transition:opacity .25s ease;
-}
-.frame.peeped .bgLayer{opacity:var(--peep-dim)}
-.frame.peeped.bare .bgLayer{opacity:0}
-
-/* ---- grid: passive cell divs (Tier 2 hidden-input architecture) ---- */
-.gridsWrap{display:flex;overflow-x:auto;max-width:calc(100vw - 24px);padding-bottom:2px;position:relative}
-.grids{display:flex;margin:0 auto}
-.grid{
-  display:grid;
-  grid-auto-rows:var(--cell);
-  border-left:1px solid var(--line);
-  border-top:1px solid var(--line);
-  touch-action:manipulation;
-  -webkit-tap-highlight-color:transparent;
-}
-.grid .cell{
-  width:var(--cell);height:var(--cell);
-  background:transparent;border:none;
-  border-right:1px solid var(--line);
-  border-bottom:1px solid var(--line);
-  /* live glyph colour: --glyph is the current single colour, default amber. */
-  color:var(--glyph, var(--amber));
-  /* default shadow: dark outline + soft halo, so glyphs keep contrast on any
-     background even with no image loaded. Mirrored by the canvas renderer. */
-  text-shadow:
-    0 0 3px rgba(0,0,0,.90),
-    0 1px 6px rgba(0,0,0,.80);
-  font:calc(var(--cell) * 0.79)/var(--cell)
-    "Cascadia Code","Cascadia Mono","Consolas","Menlo","Liberation Mono",monospace;
-  text-align:center;
-  display:flex;align-items:center;justify-content:center;
-  padding:0 0 calc(var(--cell) * 0.06) 0;
-  user-select:none;cursor:default;
-}
-.frame.peeped .grid{
-  border-left:2px solid rgba(5,8,12,.85);
-  border-top:2px solid rgba(5,8,12,.85);
-}
-.frame.peeped .grid .cell{
-  border-right:2px solid rgba(5,8,12,.85);
-  border-bottom:2px solid rgba(5,8,12,.85);
-  /* heavier dark halo when a photo sits behind the grid */
-  text-shadow:
-    0 0 3px rgba(0,0,0,1),
-    0 0 7px rgba(0,0,0,1),
-    0 1px 3px rgba(0,0,0,.98),
-    0 0 14px rgba(0,0,0,.85),
-    0 0 22px rgba(0,0,0,.65);
-}
-/* '$glow': NO outline any more — just a deepened cream bloom so dark glyphs
-   still pop against a dark page. Must come after the peeped rule so it wins
-   on equal specificity. Mirrored by the canvas renderer. */
-.frame.glowtext .grid .cell{
-  text-shadow:
-    0 0  6px rgba(232,216,183,.85),
-    0 0 14px rgba(232,216,183,.55),
-    0 0 30px rgba(232,216,183,.30);
-}
-/* '$bling': no shadow, no bloom — a thin solid amber (#fca40c) outline around
-   each glyph. paint-order keeps the stroke behind the fill so the glyph body
-   keeps its painted colour. Must come after glowtext/peeped to win on equal
-   specificity. Mirrored by the canvas renderer. */
-.frame.blingtext .grid .cell{
-  text-shadow:none;
-  -webkit-text-stroke:1px var(--amber);
-  paint-order:stroke fill;
-}
-.frame.nolines .grid{border-left-color:transparent;border-top-color:transparent}
-.frame.nolines .grid .cell{border-right-color:transparent;border-bottom-color:transparent}
-.grid .cell.glow{animation:cellGlow 120ms ease-out}
-@keyframes cellGlow{
-  0%{
-    box-shadow:inset 0 0 0 1px color-mix(in srgb, var(--frame) 75%, transparent);
-    text-shadow:0 0 8px color-mix(in srgb, var(--frame) 85%, transparent);
-  }
-  100%{
-    box-shadow:inset 0 0 0 1px transparent;
-    text-shadow:0 0 8px transparent;
-  }
-}
-
-.grid .cell.cur{position:relative;z-index:2}
-.grid .cell.cur::after{
-  content:"";
-  position:absolute;
-  inset:calc(var(--cell) * 0.10);
-  pointer-events:none;
-  --cx:var(--frame);
-  --ct:1px;
-  background:
-    linear-gradient(var(--cx),var(--cx)) center / var(--ct) 100% no-repeat,
-    linear-gradient(var(--cx),var(--cx)) center / 100% var(--ct) no-repeat;
-}
-
-#cap{
-  position:fixed;top:0;left:0;
-  width:1px;height:1px;
-  opacity:0;border:none;padding:0;margin:0;
-  background:transparent;color:transparent;caret-color:transparent;
-  font-size:16px;z-index:-1;
-}
-
-.panels{display:flex;flex-direction:column;align-items:center;gap:10px;width:calc(var(--cell) * 12)}
-.row{display:flex;gap:8px;width:100%}
-.row button{flex:1}
-button{
-  font-family:inherit;font-size:12px;letter-spacing:2px;
-  background:var(--btn);color:#c9ced6;
-  border:1px solid var(--btn-edge);
-  padding:6px 4px;cursor:pointer;white-space:nowrap;
-}
-button:hover{background:#1d2229;border-color:#3a414b}
-#loader{display:none;flex-direction:column;gap:8px;align-items:center}
-#loader.show{display:flex}
-#paste{
-  width:min(300px,80vw);height:130px;resize:vertical;
-  background:#111417;color:#c9ced6;border:1px solid var(--btn-edge);
-  font-family:inherit;font-size:13px;padding:8px;outline:none;
-}
-</style>
-</head>
-<body>
-<div class="stage">
-  <div class="frame radiate" id="frame">
-    <div class="bgLayer" id="bgLayer"></div>
-    <div class="gridsWrap"><div class="grids" id="grids"></div></div>
-  </div>
-  <div class="panels">
-    <div class="row">
-      <button id="copyBtn">copy</button>
-      <button id="clearBtn">clear</button>
-      <button id="loadBtn">load</button>
-    </div>
-    <div id="loader">
-      <textarea id="paste" placeholder="Paste text here. Lines fill the grid, 12 chars per row."></textarea>
-      <button id="submitLoad" style="width:120px">submit</button>
-    </div>
-  </div>
-</div>
-<input type="file" id="fileIn" accept="image/*" hidden>
-<input type="text" id="cap" autocomplete="off" autocapitalize="off"
-       autocorrect="off" spellcheck="false" aria-label="grid capture input">
-<script>
 'use strict';
+/* =========================================================================
+   griddy.js — the griddy engine. Loaded by index.html after the markup,
+   styled by griddy.css. Sections, top to bottom:
+
+     1. grid geometry           7. keyword effects ($rock, colours, ...)
+     2. cell registry           8. persistence ($keep / $beam / $resile)
+     3. palette + paint         9. snapshot renderer ($snap / $yank / $share)
+     4. grid build              10. restore, input core, pointer, keyboard
+     5. PatternEngine           11. copy / clear / load
+     6. chore animations        12. demo animations + init
+
+   At the bottom, window.griddy exposes the main entry points for the
+   console or future scripts.
+   ========================================================================= */
+
 // ================= grid geometry (dynamic) =================
 const DEFAULT_COLS = 12, DEFAULT_ROWS = 24;
 const MIN_COLS = 1, MAX_COLS = 111, MAX_ROWS = 24;   // hard bounds
@@ -234,13 +35,24 @@ let gridEl     = null;                      // the built .grid element
 let cells = [];
 let vals  = [];
 let cursorIdx = 0;
+let cellBlack = false;                      // $cc: opaque black cell backgrounds behind glyphs
 
 const rowOf = i => Math.floor(i / cols);
 const colOf = i => i % cols;
 
 function setVal(i, ch) {
   vals[i] = ch ? ch[0] : '';
-  if (cells[i]) cells[i].textContent = vals[i];
+  if (cells[i]) {
+    cells[i].textContent = vals[i];
+    if (cellBlack) cells[i].style.background = vals[i] ? PALETTE.k.hex : '';
+  }
+}
+
+// re-apply the $cc cell background to every cell (used after $cc/$uncc and rebuilds)
+function applyCellBg() {
+  for (let i = 0; i < cells.length; i++) {
+    if (cells[i]) cells[i].style.background = (cellBlack && vals[i]) ? PALETTE.k.hex : '';
+  }
 }
 
 function setCursor(i) {
@@ -268,6 +80,7 @@ function clearAllGlyphs() {
 
 // ================= palette =================
 // single source of truth for colour and its keyword handle (22 entries)
+// 'a' = amber (the default glyph colour); aqua now lives on 'q'
 const PALETTE = {
   r:{name:'griddy red',   hex:'#7a1a1a'},  u:{name:'soft blue',     hex:'#6b9bb0'},
   g:{name:'griddy green', hex:'#27ae60'},  o:{name:'true orange',   hex:'#ce5c00'},
@@ -426,6 +239,7 @@ function renderGrid({ cols: newCols = cols, rows: newRows = rows, preserve = fal
   if (cells[cursorIdx]) cells[cursorIdx].classList.add('cur');
 
   syncLayoutVars();
+  applyCellBg();
   applyPaint();
   applyPeepDim();
 }
@@ -812,6 +626,8 @@ const KEYWORD_DOCS = [
   ['colors', COLOR_KEYS.map(k => `$${k} = ${PALETTE[k].name}`).join(', ') + ' — set a solid glyph colour'],
   ['zXY',   '$z + two different colour letters (e.g. $zuh) renders a top-to-bottom gradient from the first colour to the second. same-letter pairs are not valid'],
   ['xXY',   '$x + two different colour letters (e.g. $xuh) alternates glyph colour by row: first colour on row 1, second on row 2, and so on down the grid. same-letter pairs are not valid'],
+  ['cc',    'set the background of every cell that holds a glyph to opaque black (#000000); glyph colours, shadows and effects are unchanged'],
+  ['uncc',  'remove the $cc black cell backgrounds and return all cells to the default transparent background'],
   ['help',  'copy to the clipboard this list of available keywords and their functions']
 ];
 
@@ -859,6 +675,10 @@ engine.register('psych', () => {
   shadowMode = SHADOW_CYCLE[(i + 1) % SHADOW_CYCLE.length];
   applyShadow();
 });
+
+// ---- $cc / $uncc (opaque black cell backgrounds behind glyphs) ----
+engine.register('cc',   () => { cellBlack = true;  applyCellBg(); });
+engine.register('uncc', () => { cellBlack = false; applyCellBg(); });
 
 // ---- $half / $back ----
 const BACK_PATTERN = [
@@ -1164,7 +984,7 @@ async function fetchRockWeather(zip) {
   const place = zj && zj.places && zj.places[0];
   if (!place) throw new Error('no place for zip');
 
-const lat = place.latitude, lon = place.longitude;
+  const lat = place.latitude, lon = place.longitude;
   const api = 'https://api.open-meteo.com/v1/forecast'
     + `?latitude=${encodeURIComponent(lat)}&longitude=${encodeURIComponent(lon)}`
     + '&current=temperature_2m,apparent_temperature,weather_code,wind_speed_10m'
@@ -1282,15 +1102,19 @@ engine.register('resile', () => {
   // 5. grid lines
   frame.classList.remove('nolines');
 
-  // 6. cell size
+  // 6. cell backgrounds
+  cellBlack = false;
+
+  // 7. cell size
   fitStep = 0;
   document.body.classList.remove('sz1', 'sz2');
 
-  // 7. every cell back to empty, engine and cursor back to origin
+  // 8. every cell back to empty, engine and cursor back to origin
   for (let i = 0; i < total; i++) {
     if (cells[i]) cells[i].classList.remove('glow');
     setVal(i, '');
   }
+  applyCellBg();
   engine.reset();
   setCursor(0);
 });
@@ -1454,6 +1278,15 @@ function renderGridCanvas() {
     ctx.globalAlpha = peepDim;
     ctx.drawImage(peepImg, (W - dw) / 2, (H - dh) / 2, dw, dh);
     ctx.globalAlpha = 1;
+  }
+
+  // $cc: opaque black cell backgrounds, drawn above the image and under the grid lines
+  if (cellBlack) {
+    ctx.fillStyle = PALETTE.k.hex;
+    for (let i = 0; i < total; i++) {
+      if (!vals[i]) continue;
+      ctx.fillRect(colOf(i) * S, rowOf(i) * S, S, S);
+    }
   }
 
   if (!nolines) {
@@ -1835,6 +1668,23 @@ async function init() {
   cap.focus();
 }
 init();
-</script>
-</body>
-</html>
+
+// ================= public handle (dev convenience) =================
+// Not used by griddy itself. Lets the console or other scripts drive the
+// engine without editing this file, e.g. griddy.setSolid('q'),
+// griddy.renderGrid({ cols: 20, preserve: true }), griddy.bootDemo().
+window.griddy = {
+  // lifecycle
+  init, bootDemo, hideDemo,
+  // grid + cells
+  renderGrid, setVal, setCursor, gridText, fillGridFromText,
+  clearAllGlyphs, applyCellBg,
+  // paint + effects
+  setSolid, setGradient, setAlternating, resetPaint,
+  applyPaint, applyShadow, applyPeepDim,
+  // engine + state
+  engine, PALETTE, COLOR_KEYS, KEYWORD_DOCS,
+  encodeState, decodeState, applyState, restorePersisted,
+  // snapshot
+  renderGridCanvas, renderGridBlob
+};
