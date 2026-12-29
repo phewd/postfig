@@ -54,12 +54,12 @@ body{
 .frame.peeped{border-color:#000}
 .frame.match{border-color:#27ae60}
 .frame.armed{
-  border-color:#8b6cff;
+  border-color:#6b3488;                        /* = PALETTE.p purple */
   animation:armGlow 2.2s ease-in-out infinite;
 }
 @keyframes armGlow{
-  0%,100%{box-shadow:0 0 14px 2px rgba(139,108,255,.20),0 0 34px 10px rgba(139,108,255,.08)}
-  50%{box-shadow:0 0 26px 6px rgba(160,128,255,.36),0 0 68px 26px rgba(139,108,255,.16)}
+  0%,100%{box-shadow:0 0 14px 2px rgba(140,76,98,.20),0 0 34px 10px rgba(140,76,98,.08)}
+  50%{box-shadow:0 0 26px 6px rgba(140,76,98,.36),0 0 68px 26px rgba(140,76,98,.16)}
 }
 
 /* ---- image behind the grid (the grid is a window) ---- */
@@ -267,8 +267,7 @@ function clearAllGlyphs() {
 }
 
 // ================= palette =================
-// single source of truth for colour and its keyword handle (20 entries)
-// 'a' = amber (the default glyph colour); aqua now lives on 'q'. amber, old #fca40c
+// single source of truth for colour and its keyword handle (22 entries)
 const PALETTE = {
   r:{name:'griddy red',   hex:'#7a1a1a'},  u:{name:'soft blue',     hex:'#6b9bb0'},
   g:{name:'griddy green', hex:'#27ae60'},  o:{name:'true orange',   hex:'#ce5c00'},
@@ -364,7 +363,7 @@ function glyphCssAt(i) {
     return PALETTE[(rowOf(i) % 2 === 0) ? paint.a : paint.b].hex;
   }
   if (paint.mode === 'solid' && PALETTE[paint.a]) return PALETTE[paint.a].hex;
-  return '#fca40c';                               // default amber
+  return PALETTE.a.hex;                           // default amber
 }
 
 function setSolid(key) {
@@ -802,7 +801,7 @@ const KEYWORD_DOCS = [
   ['keep',  'save the grid text and shape to this device; restored automatically the next time the page opens'],
   ['beam',  'encode the grid text and shape into the page address as a shareable link; opening the link rebuilds the grid (the image does not travel)'],
   ['resile', 'full reset: wipe every cell, clear saved persistence on this device (localStorage and any beam hash in the address bar), restore default glyph colour, default shadow, grid lines, cell size and image dimness'],
-  ['half',  'reduce the grid to 12 rows, destroying rows below 12; echoes #cute where $half was typed (or #nope if the grid already has 12 rows)'],
+  ['half',  'reduce the grid to 12 rows, discarding rows below 12 (content in the top 12 rows is preserved); echoes #cute where $half was typed (or #nope if the grid already has 12 rows)'],
   ['back',  'restore the 24-row grid from a 12-row one, writing a pattern of $ glyphs into the new rows and then clearing them; no effect if already 24 rows'],
   ['#',     'echo the current column count into the grid as "# N"'],
   ['#aNO',  'add NN columns, NN being any two-digit number 00–99 (e.g. $#a05 adds five), capped at 111 columns; echoes the new column total; $#a00 adds nothing and echoes # no u'],
@@ -1165,7 +1164,7 @@ async function fetchRockWeather(zip) {
   const place = zj && zj.places && zj.places[0];
   if (!place) throw new Error('no place for zip');
 
-  const lat = place.latitude, lon = place.longitude;
+const lat = place.latitude, lon = place.longitude;
   const api = 'https://api.open-meteo.com/v1/forecast'
     + `?latitude=${encodeURIComponent(lat)}&longitude=${encodeURIComponent(lon)}`
     + '&current=temperature_2m,apparent_temperature,weather_code,wind_speed_10m'
@@ -1491,7 +1490,7 @@ function renderGridCanvas() {
       ctx.shadowBlur    = 0;
       ctx.shadowOffsetY = 0;
       ctx.lineWidth     = SC;                  // 1 CSS px at export scale
-      ctx.strokeStyle   = '#fca40c';           // = --amber
+      ctx.strokeStyle   = PALETTE.a.hex;       // = --amber
       ctx.strokeText(ch, x, y);
       ctx.fillStyle = col;
       ctx.fillText(ch, x, y);
@@ -1812,7 +1811,6 @@ async function demoTerm(word) {
   await sleep(520);
   engine.activate();
   await sleep(300);
-
   for (let i = 0; i < savedCells.length; i++) setVal(start + i, savedCells[i]);
   setCursor(savedCursor);
 }
