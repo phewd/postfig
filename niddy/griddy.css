@@ -1,6 +1,6 @@
 /* =========================================================================
    griddy.css — all presentation for griddy.
-   Paired with index.html (markup) and griddy.js (engine).
+   Paired with griddy.html (markup) and griddy.js (engine).
    Colour sources of truth that JS also needs (amber, frame red, black, ...)
    live in the PALETTE object in griddy.js; the matching custom properties
    below are kept manually in sync with it.

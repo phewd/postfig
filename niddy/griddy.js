@@ -1,6 +1,6 @@
 'use strict';
 /* =========================================================================
-   griddy.js — the griddy engine. Loaded by index.html after the markup,
+   griddy.js — the griddy engine. Loaded by griddy.html after the markup,
    styled by griddy.css. Sections, top to bottom:
 
      1. grid geometry           7. keyword effects ($rock, colours, ...)
