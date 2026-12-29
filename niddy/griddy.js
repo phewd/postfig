@@ -55,6 +55,30 @@ function applyCellBg() {
   }
 }
 
+// $cc gap-fill: in each row, paint the background of any run of 2 or fewer
+// non-glyph cells that lies between two cells which already have the $cc
+// black background. Runs of 3+ are left alone.
+function fillBlackGaps() {
+    if (!cellBlack) return;
+    const blacked = i => !!(cells[i] && cells[i].style.background);
+    for (let r = 0; r < rows; r++) {
+        const base = r * cols;
+        for (let c = 0; c < cols; c++) {
+            const i = base + c;
+            // only start here: previous cell black, this one not
+            if (!blacked(i - 1) || blacked(i)) continue;
+            // find the end of the run of non-black cells
+            let end = i;
+            while (end < base + cols && !blacked(end)) end++;
+            // must be bounded on the right by a black cell within the row
+            if (end >= base + cols) continue;
+            const runLen = end - i;
+            if (runLen > 2) continue;
+            for (let j = i; j < end; j++) cells[j].style.background = PALETTE.k.hex;
+        }
+    }
+}
+
 function setCursor(i) {
   if (i < 0 || i >= cells.length) return;
   if (cells[cursorIdx]) cells[cursorIdx].classList.remove('cur');
@@ -626,7 +650,7 @@ const KEYWORD_DOCS = [
   ['colors', COLOR_KEYS.map(k => `$${k} = ${PALETTE[k].name}`).join(', ') + ' — set a solid glyph colour'],
   ['zXY',   '$z + two different colour letters (e.g. $zuh) renders a top-to-bottom gradient from the first colour to the second. same-letter pairs are not valid'],
   ['xXY',   '$x + two different colour letters (e.g. $xuh) alternates glyph colour by row: first colour on row 1, second on row 2, and so on down the grid. same-letter pairs are not valid'],
-  ['cc',    'set the background of every cell that holds a glyph to opaque black (#000000); glyph colours, shadows and effects are unchanged'],
+  ['cc',    'set the background of every cell that holds a glyph to opaque black (#000000); glyph colours, shadows and effects are unchanged; additionally fills gaps of ≤2 cells between opaque black background cells'],
   ['uncc',  'remove the $cc black cell backgrounds and return all cells to the default transparent background'],
   ['help',  'copy to the clipboard this list of available keywords and their functions']
 ];
@@ -676,9 +700,16 @@ engine.register('psych', () => {
   applyShadow();
 });
 
-// ---- $cc / $uncc (opaque black cell backgrounds behind glyphs) ----
-engine.register('cc',   () => { cellBlack = true;  applyCellBg(); });
-engine.register('uncc', () => { cellBlack = false; applyCellBg(); });
+// ---- $cc / $uncc (opaque black cell backgrounds behind glyphs + ≤2-cell gaps) ----
+engine.register('cc', () => {
+    cellBlack = true;
+    applyCellBg();      // black under every glyphed cell (existing behaviour)
+fillBlackGaps();    // then bridge short gaps between them
+});
+engine.register('uncc', () => {
+    cellBlack = false;
+    applyCellBg();
+});
 
 // ---- $half / $back ----
 const BACK_PATTERN = [
